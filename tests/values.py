@@ -1,0 +1,102 @@
+"""Directed BinXML fixtures. Run like damage.py in a private directory."""
+
+from struct import pack, pack_into
+
+from damage import LAST, change, one
+import fixture as fx
+
+
+def wide(text):
+    return text.encode('utf-16le')
+
+
+def ref(index=0):
+    return pack('<BHB', 13, index, 1)
+
+
+def element(name, text, attr=b''):
+    body = name
+    if attr:
+        body += pack('<I', len(attr)) + attr
+    body += b'\x02' + text + b'\x04'
+    return pack('<BHI', 65 if attr else 1, 65535, len(body)) + body
+
+
+def inline(label, offset):
+    return pack('<IIHH', offset + 4, 0, 0, len(label)) + wide(label + '\0')
+
+
+def log(kind, value, content=None, attribute=False):
+    # The first name is always inline, so inner elements may refer to it.
+    name = inline('Event', fx.NAME - 4)
+    attr = b''
+    if attribute:
+        attr = b'\x06' + inline('Text', fx.NAME + len(name) + 1) + ref()
+    if content is None:
+        child = inline('Value', fx.NAME + len(name) - 4 + 1 + 7)
+        content = element(child, ref())
+    body = fx.FRAGMENT + element(name, content, attr) + b'\0'
+    definition = pack('<II12xI', 0, 1, len(body)) + body
+    record = fx.record(1, definition, kind, value)
+    block = bytearray(65536)
+    end = 512 + len(record)
+    pack_into('<8sQQQQIII', block, 0, b'ElfChnk', 1, 1, 1, 1, 128, 512, end)
+    block[512:end] = record
+    h = fx.header()
+    pack_into('<Q', h, 24, 2)
+    pack_into('<I', h, 124, fx.crc32(h[:120]))
+    return h + fx.checksums(block)
+
+
+def values():
+    stamp = '1970-01-01T00:00:00.0000000Z'
+    samples = [
+        (1, wide('alpha\0'), 'alpha'), (2, b'\x80\0', '\u20ac'),
+        (3, b'\x80', '-128'), (4, b'\xff', '255'),
+        (5, pack('<h', -321), '-321'), (6, b'\xff'*2, '65535'),
+        (7, pack('<i', -3200000), '-3200000'), (8, b'\xff'*4, '4294967295'),
+        (9, pack('<q', -2**63), str(-2**63)), (10, b'\xff'*8, str(2**64-1)),
+        (11, pack('<f', -1.5), '-1.5'), (12, pack('<d', 3.25), '3.25'),
+        (13, pack('<I', 1), 'true'), (13, pack('<I', 8), '8'),
+        (14, b'\x01\xfe', '01FE'),
+        (15, bytes(range(16)), '{03020100-0504-0706-0809-0a0b0c0d0e0f}'),
+        (16, pack('<Q', 255), '0xff'), (17, pack('<Q', 116444736000000000), stamp),
+        (18, pack('<8H', 1970, 1, 4, 1, 0, 0, 0, 0), stamp),
+        (19, bytes.fromhex('010100000000000512000000'), 'S-1-5-18'),
+        (20, b'\xff'*4, '0xffffffff'), (21, b'\xff'*8, '0xffffffffffffffff'),
+        (32, pack('<Q', 10), '0xa'), (35, wide('<text/>\0'), '<text/>'),
+    ]
+    for kind, value, expected in samples:
+        node = one(log(kind, value), xml=True)[0]
+        assert node[0].text == expected, (kind, node[0].text)
+        if kind != 14:
+            node = one(log(kind | 128, value*2), xml=True)[0]
+            assert [child.text for child in node] == [expected]*2, kind
+    assert one(log(0, b''), xml=True)[0][0].text is None
+    assert one(log(33, fx.FRAGMENT+b'\x05\x01\x01\x00x\x00\x00'), xml=True)[0][0].text == 'x'
+    assert one(log(1, wide(fx.TEXT), b'', True), xml=True)[0].get('Text') == fx.TEXT
+    assert one(log(1, wide(fx.TEXT), b'', True))[0]['attributes'] == [['Text', fx.TEXT]]
+
+
+def limits():
+    one(change(LAST+30, pack('<I', 9)), 'template ID mismatch')
+    one(change(fx.TEMPLATE+29, pack('<H', 1)), 'dependency index')
+    one(change(LAST+50, b'\x0f'), 'truncated field')
+    one(log(1, wide('a'), ref(1)), 'substitution index')
+    one(log(142, b'abc'), 'binary array')
+    one(log(255, b''), 'unknown substitution type')
+    one(log(135, b'\xff'*5), 'truncated field')
+    cycle = fx.FRAGMENT + pack('<BBII', 12, 1, 1, fx.TEMPLATE)
+    one(log(33, cycle), 'template cycle')
+    one(log(1, wide('a'*24000), ref()*80), 'expansion budget')
+    body = ref()
+    for _ in range(70):
+        body = element(pack('<I', fx.NAME), body)
+    one(log(1, wide('a'), body), 'nesting limit')
+    one(log(1, wide('a'), element(inline('x:Value', fx.NAME + 28), ref())), 'unbound namespace')
+    print('scalar, array, markup and resource checks passed')
+
+
+if __name__ == '__main__':
+    values()
+    limits()
