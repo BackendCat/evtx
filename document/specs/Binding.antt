@@ -1,11 +1,11 @@
-from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌*◌, ◌-◌, ◌<◌
-from RattleGenerated.Prelude use Err, Ok, Result
-from native.List use get_or, length, get_elem?, get_elem?-eq-get_or
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌*◌, ◌-◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use ⊤, Err, Ok, Result
+from native.List use get_or, length, lengths, get_elem?, get_elem?-eq-get_or
 from native.Bool use eqb, ltb
 from std.Bool use cond, Bool, false, true, not, ◌&&◌
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use some, none, Option
-from std.Path use ◌≡◌
+from std.Path use ◌≡◌, refl
 
 -- MS-EVEN6 2.2.12 TemplateInstanceData. EVTX offsets are chunk relative.
 abbrev pub Field : Type 0
@@ -57,3 +57,34 @@ include fields dep = cond (eqb dep 65535) (some true) (present (get_elem? fields
 
 abbrev pub omit : ℕ → ℕ → Bool
 omit token kind = eqb token 14 && eqb kind 0
+
+-- The descriptors partition the payload. Empty values have zero width.
+abbrev pub Payload : ℕ → ℕ → List Field → Type 0
+Payload start stop [] = start ≡ stop
+Payload start stop (x ∷ xs) = (start ≡ x.1) × (x.1 ≤ x.2) × Payload x.2 stop xs
+
+pub extend : (a b c kind : ℕ) (xs : List Field) → Payload a b xs → b ≤ c →
+  Payload a c (xs ++ [ (kind, b, c) ])
+extend a b c kind [] same le = (same, le, refl)
+extend a b c kind (x ∷ xs) h le =
+  (h.0, h.1, extend x.2 b c kind xs h.2 le)
+
+abbrev pub Partition : ℕ → Table → Type 0
+Partition start (Err _) = ⊤
+Partition start (Ok (xs, end)) = Payload (start + 4 + length xs * 4) end xs
+
+pub walked : (b : List ℕ) (stop i pos n start : ℕ) (xs : List Field) →
+  Payload (start + 4 + (length xs + n) * 4) pos xs →
+  Partition start (walk b stop i pos n xs)
+walked b stop i pos zero start xs h = grind
+walked b stop i pos (suc n) start xs h =
+  let end = pos + short b i in
+  let kind = get_or b (i + 2) 0 in
+  let tail = xs ++ [ (kind, pos, end) ] in
+  let proof = extend _ pos end kind xs h omega in
+  let more = walked b stop (i + 4) end n start tail (grind (lengths)) in
+  grind
+
+pub partition : (b : List ℕ) (start stop : ℕ) → Partition start (bind b start stop)
+partition b start stop =
+  grind (walked b stop (start + 4) (start + 4 + word b start * 4) (word b start) start [] grind)

@@ -100,6 +100,7 @@ fn word(bytes: &[u8], i: usize) -> u32
 #[total]
 pub fn bind(bytes: &[u8], start: usize, stop: usize) -> Result<(Vec<Field>, usize), (usize, u8)>
     ensures { result ≡ specs.bind bytes.now start stop }
+    ensures ranges { specs.Partition start result }
     ensures bounded {
         (xs : List specs.Field) (end : ℕ) → result ≡ Ok (xs, end) →
         (length xs * 4 + start + 4 ≤ end) × (end ≤ stop) × (stop ≤ length bytes.now)

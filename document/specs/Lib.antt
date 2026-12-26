@@ -1,5 +1,5 @@
 pub mod Binding
-pub from Rattle.document.specs.Binding use bind, short, word, Field, substitute, include, omit
+pub from Rattle.document.specs.Binding use bind, short, word, Field, substitute, include, omit, Payload, Partition
 
 from Prim.Native.Nat use ℕ, ◌+◌
 from Rattle.quoting.specs use encoded
