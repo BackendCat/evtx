@@ -103,3 +103,17 @@ reference b at stop fields =
   cond (ltb (length b) stop) (Err (at, 1))
   (cond (ltb stop (at + 3)) (Err (at, 1))
     (selected at (substitute fields (get_or b at 0) (get_or b (at + 1) 0))))
+
+-- A successful selection from a bound table stays in its own payload,
+-- even if the record has more bytes after that table.
+pub ordered : (a b : ℕ) (xs : List Field) → Payload a b xs → a ≤ b
+ordered a b [] h = grind
+ordered a b (x ∷ xs) h = grind (ordered x.2 b xs h.2)
+
+pub inside : (xs : List Field) (i a b : ℕ) (x : Field) →
+  Payload a b xs → get_elem? xs i ≡ some x →
+  (a ≤ x.1) × (x.1 ≤ x.2) × (x.2 ≤ b)
+inside [] i a b x h found = grind
+inside (y ∷ ys) zero a b x h found = grind (ordered y.2 b ys h.2)
+inside (y ∷ ys) (suc i) a b x h found =
+  grind (inside ys i y.2 b x h.2 found)

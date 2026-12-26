@@ -316,6 +316,10 @@ pub fn instance(bytes: &[u8], start: usize, stop: usize, active: &[usize])
 pub fn reference(bytes: &[u8], at: usize, stop: usize, fields: &[Field])
     -> Result<(Field, usize), (usize, u8)>
     ensures { result ≡ specs.reference bytes.now at stop fields.now }
+    ensures payload {
+        (a b : ℕ) (x : specs.Field) (next : ℕ) → specs.Payload a b fields.now →
+        result ≡ Ok (x, next) → (a ≤ x.1) × (x.1 ≤ x.2) × (x.2 ≤ b)
+    }
     ensures progress {
         (x : specs.Field) (next : ℕ) → result ≡ Ok (x, next) →
         (next ≡ at + 3) × (next ≤ stop) × (stop ≤ length bytes.now)

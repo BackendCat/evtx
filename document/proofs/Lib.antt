@@ -5,6 +5,6 @@ pub mod Expansion
 from Rattle.core.specs.Lemmas.Auto use auto
 from std.List use append-nil, append_assoc
 
-from Rattle.document.specs.Binding use byte_at, partition
+from Rattle.document.specs.Binding use byte_at, partition, inside
 from native.List use lengths, get_elem?-eq-none
-pub ruleset default_tactic = (auto, lengths, get_elem?-eq-none, byte_at, partition, append-nil, append_assoc)
+pub ruleset default_tactic = (auto, lengths, get_elem?-eq-none, byte_at, partition, inside, append-nil, append_assoc)
