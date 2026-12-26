@@ -356,12 +356,12 @@ fn run() -> io::Result<u8> {
                 // Also when `head` or a pager has seen enough.
                 "evtx: the output broke off: not all events were written\n".to_string()
             } else {
-                overview::digest(logs, found.skipped)
+                overview::digest(logs, &found)
             };
             dump.account.say(text.as_bytes())?;
         }
     } else {
-        let text = overview::screen(logs, found.skipped, &given);
+        let text = overview::screen(logs, &found, &given);
         if dump.output.write_all(text.as_bytes()).is_err() || dump.output.flush().is_err() {
             dump.account.failed = true;
         }

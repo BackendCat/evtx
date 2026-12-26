@@ -10,13 +10,14 @@ pub fn string(out: &mut Vec<u8>, text: &str) {
 }
 
 // Characters that are harmless in a file and not on a screen: DEL and the C1
-// controls steer a terminal, U+200E, U+200F, U+202A to U+202E and U+2066 to
-// U+2069 change the order of a line, U+2028 and U+2029 end it for some readers.
+// controls steer a terminal, U+061C, U+200E, U+200F, U+202A to U+202E and
+// U+2066 to U+2069 change the order of a line, U+2028 and U+2029 end it for some readers.
 // U+FFFE and U+FFFF are no characters, and XML can't hold them.
 fn steers(b: &[u8]) -> Option<(usize, u32)> {
     match *b {
         [0x7f, ..] => Some((1, 0x7f)),
         [0xc2, c @ 0x80..=0x9f, ..] => Some((2, c as u32)),
+        [0xd8, 0x9c, ..] => Some((2, 0x61c)),
         [0xe2, 0x80, c @ (0x8e | 0x8f | 0xa8..=0xae), ..] => Some((3, 0x2000 + c as u32 - 0x80)),
         [0xe2, 0x81, c @ 0xa6..=0xa9, ..] => Some((3, 0x2040 + c as u32 - 0x80)),
         [0xef, 0xbf, c @ 0xbe..=0xbf, ..] => Some((3, 0xffc0 + c as u32 - 0x80)),

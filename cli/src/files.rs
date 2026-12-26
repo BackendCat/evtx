@@ -7,6 +7,10 @@ use std::path::{Path, PathBuf};
 pub struct Found {
     pub files: Vec<(String, Option<&'static str>)>,
     pub skipped: u64,
+    /// Files in a folder that are links, and can lie anywhere.
+    pub linked: u64,
+    /// Links to folders. They are not followed.
+    pub ignored: u64,
 }
 
 impl Found {
@@ -15,7 +19,7 @@ impl Found {
     }
 
     /// A folder stands for the .evtx files in it and below. Links to folders
-    /// inside it are not followed, since they can lead in circles.
+    /// inside it are counted and not followed, since they can lead in circles.
     pub fn add(&mut self, name: &str) {
         match fs::metadata(name) {
             Ok(status) if status.is_dir() => (),
@@ -54,14 +58,20 @@ impl Found {
     }
 
     fn entry(&mut self, path: PathBuf, below: &mut Vec<PathBuf>) {
-        if fs::symlink_metadata(&path).is_ok_and(|status| status.is_dir()) {
-            below.push(path);
+        let link = fs::symlink_metadata(&path).is_ok_and(|status| status.file_type().is_symlink());
+        if fs::metadata(&path).is_ok_and(|status| status.is_dir()) {
+            if link {
+                self.ignored += 1;
+            } else {
+                below.push(path);
+            }
             return;
         }
         if !is_log(&path) {
             self.skipped += 1;
             return;
         }
+        self.linked += link as u64;
         match path.to_str() {
             Some(name) => self.files.push((name.to_string(), None)),
             None => self.fail(&path.to_string_lossy(), "path is not UTF-8"),

@@ -36,7 +36,9 @@ def folders():
     (top / 'below' / 'round').symlink_to('..')
     screen, account = run('logs')
     assert '4 events in 2 files' in screen and 'No damage' in screen and not account
-    assert '2 files were skipped' in screen
+    # A link to a folder is no file with another name.
+    assert '1 file was skipped' in screen and '1 link to a folder was not followed' in screen
+    assert 'proof that nobody touched' in screen and 'link and can' not in screen
     assert 'evtx --flat logs\n' in screen
     # The same call without folders, and the events themselves.
     assert len(run('--jsonl', 'logs')[0].splitlines()) == 4
@@ -46,6 +48,11 @@ def folders():
     assert 'DAMAGE in 1 file' in screen and 'the end is missing' in screen
     (top / 'empty').mkdir()
     assert "no file here ends in .evtx" in run('logs/empty', status=2)[0]
+    (top / 'folder.evtx').symlink_to('below')
+    (top / 'other.evtx').symlink_to('below/B.EVTX')
+    screen, _ = run('logs', status=1)
+    assert '2 links to folders were not followed' in screen
+    assert '1 file is a link and can lie outside' in screen
     (top / 'gone.evtx').symlink_to('nowhere')
     screen, _ = run('logs', status=2)
     assert 'NOT READ' in screen and 'DAMAGE in 1 file' in screen
@@ -107,7 +114,7 @@ def unused():
 
 def steers(text):
     return [c for c in text if c != '\n' and (unicodedata.category(c) == 'Cc'
-            or '\u200e' <= c <= '\u200f' or '\u2028' <= c <= '\u202e' or '\u2066' <= c <= '\u2069')]
+            or c == '\u061c' or '\u200e' <= c <= '\u200f' or '\u2028' <= c <= '\u202e' or '\u2066' <= c <= '\u2069')]
 
 
 def terminal():

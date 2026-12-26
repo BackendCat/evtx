@@ -3,6 +3,7 @@
 
 use crate::account::Level;
 use crate::explain::explain;
+use crate::files::Found;
 use crate::render;
 
 struct Finding {
@@ -167,7 +168,7 @@ fn sentences(text: &mut String, logs: &[Log], level: Level) {
     }
 }
 
-fn notes(text: &mut String, logs: &[Log], skipped: u64) {
+fn notes(text: &mut String, logs: &[Log], found: &Found) {
     let mut said: Vec<&str> = Vec::new();
     for log in logs {
         for f in log.findings.iter().filter(|f| f.level == Level::Info) {
@@ -178,7 +179,7 @@ fn notes(text: &mut String, logs: &[Log], skipped: u64) {
         }
     }
     let untimed: u64 = logs.iter().map(|log| log.untimed).sum();
-    if said.is_empty() && skipped + untimed == 0 {
+    if said.is_empty() && untimed + found.skipped + found.linked + found.ignored == 0 {
         return;
     }
     text.push_str("\nNotes:\n");
@@ -206,9 +207,17 @@ fn notes(text: &mut String, logs: &[Log], skipped: u64) {
     if untimed > 0 {
         text.push_str(&format!("  {} without a time\n", count(untimed, "event is", "events are")));
     }
-    if skipped > 0 {
-        let files = count(skipped, "file was", "files were");
+    if found.skipped > 0 {
+        let files = count(found.skipped, "file was", "files were");
         text.push_str(&format!("  {} skipped: the name doesn't end in .evtx\n", files));
+    }
+    if found.linked > 0 {
+        let files = count(found.linked, "file is a link", "files are links");
+        text.push_str(&format!("  {} and can lie outside the folder\n", files));
+    }
+    if found.ignored > 0 {
+        let links = count(found.ignored, "link to a folder was", "links to folders were");
+        text.push_str(&format!("  {} not followed\n", links));
     }
 }
 
@@ -260,7 +269,7 @@ fn table(text: &mut String, logs: &[Log]) {
     }
 }
 
-fn state(text: &mut String, logs: &[Log], skipped: u64) {
+fn state(text: &mut String, logs: &[Log], found: &Found) {
     let failed = logs.iter().filter(|log| log.has(Level::Failure)).count() as u64;
     if failed > 0 {
         text.push_str("\nNOT READ, or not to the end:\n");
@@ -274,18 +283,18 @@ fn state(text: &mut String, logs: &[Log], skipped: u64) {
         ));
         sentences(text, logs, Level::Damage);
     } else if failed == 0 {
-        text.push_str("\nNo damage detected. ");
-        text.push_str("A log can be edited without leaving a trace.\n");
+        text.push_str("\nNo damage detected. This is no proof that nobody touched the logs: ");
+        text.push_str("an edit can leave no trace.\n");
     }
-    notes(text, logs, skipped);
+    notes(text, logs, found);
 }
 
 /// The first screen.
-pub fn screen(logs: &[Log], skipped: u64, given: &[String]) -> String {
+pub fn screen(logs: &[Log], found: &Found, given: &[String]) -> String {
     let mut text = total(logs);
     text.push('\n');
     table(&mut text, logs);
-    state(&mut text, logs, skipped);
+    state(&mut text, logs, found);
     if !logs.is_empty() {
         let source = match given {
             [one] => argument(one),
@@ -300,13 +309,13 @@ pub fn screen(logs: &[Log], skipped: u64, given: &[String]) -> String {
 }
 
 /// The same after the events were written, on the other stream.
-pub fn digest(logs: &[Log], skipped: u64) -> String {
+pub fn digest(logs: &[Log], found: &Found) -> String {
     let mut text = total(logs);
     text.push('\n');
     let marked: u64 = logs.iter().map(|log| log.marked).sum();
     if marked > 0 {
         text.push_str(&format!("{} partial\n", count(marked, "event is marked", "events are marked")));
     }
-    state(&mut text, logs, skipped);
+    state(&mut text, logs, found);
     text
 }
