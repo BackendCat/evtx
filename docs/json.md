@@ -32,7 +32,7 @@ One line per event, followed by a count and status. Fields are named so that `jq
 | `__partial` | `"true"` if the event is [marked](#events-that-are-marked-partial). |
 
 Unnamed fields count only unnamed `Data` elements. Direct text is joined. An empty
-leaf with no other attributes gives `""`. An absent value has no field. A dot or
+leaf or required NULL leaf without attributes gives `""`. A dot or
 an underscore in a supplied name can look like a path. Use `--jsonl` if structure matters.
 
 A flat key alone cannot establish where a field came from. For example,
@@ -82,13 +82,13 @@ from an incomplete stream.
 
 | In the log | Here |
 |---|---|
-| Time (FILETIME, SYSTEMTIME) | UTC, as `2016-07-08T18:12:51.6816402Z`, with all seven digits that the log has. A log has no time zone. 0 is `1601-01-01T00:00:00.0000000Z`. |
+| FILETIME, SYSTEMTIME | UTC with seven fractional digits. Zero FILETIME starts 1601. SYSTEMTIME has millisecond precision. An all-zero date is invalid. |
 | User or group (SID) | `S-1-5-18`. The name isn't looked up. |
 | GUID | `{b6e3f0a1-7c2d-4e5f-8a9b-0c1d2e3f4a5b}`, small letters. |
 | Signed and unsigned numbers | Decimal, with `-` below zero. |
 | Hex numbers, pointers, `Keywords` | `0x3e7`, small letters, no zeros in front. |
 | Floating point | The shortest decimal that gives the same number back, without an exponent. Also `NaN`, `inf`, `-inf`. |
-| Boolean | `true`, `false`. Some programs store other numbers, and then the number stands here. |
+| Boolean | `true` or `false`. Nonstandard values can make a whole array numeric. |
 | Bytes | Hex, capitals, as `01FE`. |
 | UTF-16 text | As it is, in any language, with zero characters inside. One zero at the end is dropped. |
 | ANSI text | Windows-1252. Bytes above 127 mark `unknown ANSI code page`. Match the source encoding. For GBK try `evtx_dump --ansi-codec gbk FILE`. |
