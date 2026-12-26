@@ -6,10 +6,11 @@ from Rattle.quoting.specs use empty, cons
 from std.List use append-nil, append_assoc
 
 from native.List use length, lengths
-from Rattle.quoting.specs use xml
+from Rattle.quoting.specs use quoted
+from std.Bool use Bool
 from Prim.Native.Nat use ℕ, ◌≤◌
 
-pub short : (b : ℕ) → length (xml b) ≤ 6
-short b = grind
+pub short : (m : Bool) (b : ℕ) → length (quoted m b) ≤ 6
+short m b = grind
 
 pub ruleset default_tactic = (auto, lengths, short, empty, cons, append-nil, append_assoc)

@@ -89,3 +89,6 @@ pub protected_json : (xs : List ℕ) → json_safe false (encoded false xs) ≡ 
 unfolding encoded
 protected_json [] = refl
 protected_json (b ∷ xs) = json_prefix b (encoded false xs) (protected_json xs)
+
+abbrev pub quoted : Bool → ℕ → List ℕ
+quoted mode b = cond mode (xml b) (json b)

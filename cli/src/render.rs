@@ -1,4 +1,4 @@
-use binxml::{Element, Node};
+use binxml::Element;
 use quoting::escape;
 
 pub const LIMIT: usize = 8 * 1024 * 1024;
@@ -7,44 +7,6 @@ pub fn string(out: &mut Vec<u8>, text: &str) {
     out.push(34);
     escape(out, text.as_bytes(), false);
     out.push(34);
-}
-
-fn json(out: &mut Vec<u8>, item: &Element) -> bool {
-    out.extend_from_slice(b"{\"name\":");
-    string(out, &item.name);
-    out.extend_from_slice(b",\"attributes\":[");
-    for (i, (key, value)) in item.attributes.iter().enumerate() {
-        if i != 0 {
-            out.push(44);
-        }
-        out.push(91);
-        string(out, key);
-        out.push(44);
-        string(out, value);
-        out.push(93);
-        if out.len() > LIMIT {
-            return false;
-        }
-    }
-    out.extend_from_slice(b"],\"children\":[");
-    for (i, child) in item.children.iter().enumerate() {
-        if i != 0 {
-            out.push(44);
-        }
-        match child {
-            Node::Element(e) => {
-                if !json(out, e) {
-                    return false;
-                }
-            }
-            Node::Text(s) => string(out, s),
-        }
-        if out.len() > LIMIT {
-            return false;
-        }
-    }
-    out.extend_from_slice(b"]}");
-    out.len() <= LIMIT
 }
 
 #[derive(Clone, Copy)]
@@ -89,10 +51,10 @@ pub fn record(
             )
             .as_bytes(),
         );
-        if !json(out, tree) {
+        if !binxml::json_line(out, tree) {
             return Err("output limit");
         }
-        out.push(125);
+        return Ok(());
     }
     out.push(10);
     if out.len() <= LIMIT {

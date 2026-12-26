@@ -46,7 +46,7 @@ fn attributes(out: &mut Vec<u8>, pairs: &[(String, String)]) -> bool
         out.push(32);
         out.extend_from_bytes(pair.0.as_bytes());
         out.extend_from_bytes(b"=\"");
-        if !bounded(out, pair.1.as_bytes()) || out.len() >= 8388607 {
+        if !bounded(out, pair.1.as_bytes(), true) || out.len() >= 8388607 {
             return false;
         }
         out.push(34);
@@ -74,7 +74,7 @@ fn xml(out: &mut Vec<u8>, item: &Element) -> bool
     out.push(62);
     for child in &item.children {
         let fits = match child {
-            Node::Text(text) => bounded(out, text.as_bytes()),
+            Node::Text(text) => bounded(out, text.as_bytes(), true),
             Node::Element(nested) => xml(out, nested),
         };
         if !fits {
@@ -368,4 +368,114 @@ pub fn root(nodes: &[Node]) -> bool
         }
     }
     false
+}
+
+#[total]
+fn string(out: &mut Vec<u8>, text: &String) -> bool
+    requires { length out.old < 8388608 }
+    ensures size { length out.new ≤ 8388613 }
+    ensures fits {
+        result ≡ true → (out.new ≡ out.old ++ specs.string text.now) × (length out.new < 8388608)
+    }
+    ensures full { result ≡ false → 8388608 ≤ length (out.old ++ specs.string text.now) }
+{
+    out.push(34);
+    if out.len() >= 8388608 || !bounded(out, text.as_bytes(), false) {
+        return false;
+    }
+    out.push(34);
+    out.len() < 8388608
+}
+
+#[total]
+fn json_pairs(out: &mut Vec<u8>, attributes: &[(String, String)]) -> bool
+    requires { length out.old < 8388608 }
+    ensures size { length out.new ≤ 8388613 }
+    ensures fits {
+        result ≡ true → (out.new ≡ out.old ++ specs.pairs false attributes.now) × (length out.new < 8388608)
+    }
+    ensures full { result ≡ false → 8388608 ≤ length (out.old ++ specs.pairs false attributes.now) }
+{
+    let mut more = false;
+    for pair in attributes {
+        if more {
+            out.push(44);
+        }
+        more = true;
+        out.push(91);
+        if out.len() >= 8388608 || !string(out, &pair.0) {
+            return false;
+        }
+        out.push(44);
+        if out.len() >= 8388608 || !string(out, &pair.1) {
+            return false;
+        }
+        out.push(93);
+        if out.len() >= 8388608 {
+            return false;
+        }
+    }
+    true
+}
+
+#[total]
+fn json(out: &mut Vec<u8>, item: &Element) -> bool
+    requires { length out.old < 8388608 }
+    ensures size { length out.new ≤ 8388622 }
+    ensures fits {
+        result ≡ true → (out.new ≡ out.old ++ specs.json item.now) × (length out.new < 8388608)
+    }
+    ensures full { result ≡ false → 8388608 ≤ length (out.old ++ specs.json item.now) }
+{
+    out.extend_from_bytes(b"{\"name\":");
+    if out.len() >= 8388608 || !string(out, &item.name) {
+        return false;
+    }
+    out.extend_from_bytes(b",\"attributes\":[");
+    if out.len() >= 8388608 || !json_pairs(out, &item.attributes) {
+        return false;
+    }
+    out.extend_from_bytes(b"],\"children\":[");
+    if out.len() >= 8388608 {
+        return false;
+    }
+    let mut more = false;
+    for child in &item.children {
+        if more {
+            out.push(44);
+            if out.len() >= 8388608 {
+                return false;
+            }
+        }
+        more = true;
+        let fits = match child {
+            Node::Text(text) => string(out, text),
+            Node::Element(nested) => json(out, nested),
+        };
+        if !fits {
+            return false;
+        }
+    }
+    out.extend_from_bytes(b"]}");
+    out.len() < 8388608
+}
+
+// The caller supplies the file metadata and the opening of the tree field.
+#[total]
+pub fn json_line(out: &mut Vec<u8>, item: &Element) -> bool
+    ensures accepted {
+        result ≡ true → (out.new ≡ out.old ++ specs.json item.now ++ [ 125, 10 ]) ×
+          (length out.new ≤ 8388608)
+    }
+    ensures refused {
+        result ≡ false → (8388608 < length (out.old ++ specs.json item.now ++ [ 125, 10 ])) ×
+          (out.new ≡ [])
+    }
+{
+    if out.len() >= 8388608 || !json(out, item) || out.len() > 8388606 {
+        out.clear();
+        return false;
+    }
+    out.extend_from_bytes(b"}\n");
+    true
 }

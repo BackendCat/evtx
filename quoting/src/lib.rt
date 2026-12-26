@@ -49,15 +49,22 @@ fn xml(out: &mut Vec<u8>, b: u8)
     }
 }
 
+#[inline]
+fn quote(out: &mut Vec<u8>, byte: u8, markup: bool)
+    ensures { out.new ≡ out.old ++ specs.quoted markup byte }
+{
+    if markup {
+        xml(out, byte);
+    } else {
+        json(out, byte);
+    }
+}
+
 pub fn escape(out: &mut Vec<u8>, bytes: &[u8], markup: bool)
     ensures { out.new ≡ out.old ++ specs.encoded markup bytes.now }
 {
     for &byte in bytes {
-        if markup {
-            xml(out, byte);
-        } else {
-            json(out, byte);
-        }
+        quote(out, byte, markup);
     }
 }
 
@@ -73,19 +80,19 @@ fn delimiters()
     assert!(out.as_slice() == b"&amp;&lt;&gt;&quot;&apos;&#10;&#9;&#13;");
 }
 
-// Stop on the entity that reaches the line limit. XML entities take
+// Stop on the entity that reaches the line limit. Escapes take
 // at most six bytes. A caller can discard the unfinished prefix.
-pub fn bounded(out: &mut Vec<u8>, bytes: &[u8]) -> bool
+pub fn bounded(out: &mut Vec<u8>, bytes: &[u8], markup: bool) -> bool
     requires { length out.old < 8388608 }
     ensures size { length out.new ≤ 8388613 }
     ensures fits {
-        result ≡ true → (out.new ≡ out.old ++ specs.encoded true bytes.now) ×
+        result ≡ true → (out.new ≡ out.old ++ specs.encoded markup bytes.now) ×
         (length out.new < 8388608)
     }
-    ensures full { result ≡ false → 8388608 ≤ length (out.old ++ specs.encoded true bytes.now) }
+    ensures full { result ≡ false → 8388608 ≤ length (out.old ++ specs.encoded markup bytes.now) }
 {
     for &byte in bytes {
-        xml(out, byte);
+        quote(out, byte, markup);
         if out.len() >= 8388608 {
             return false;
         }

@@ -108,6 +108,14 @@ def limits():
             assert one(edge, xml=True)[0].text.endswith('x' * extra)
         else:
             assert one(edge, 'output limit', xml=True) == []
+    # Include the escaped path from damage.one, the envelope and LF.
+    for extra in (162, 163):
+        literal = pack('<BBH', 5, 1, extra) + wide('x' * extra)
+        edge = log(2, b'\r' * 21844, ref() * 64 + literal)
+        if extra == 162:
+            assert one(edge)[0]['children'][-1] == 'x' * extra
+        else:
+            assert one(edge, 'output limit') == []
     attr = b'\x06' + pack('<I', fx.NAME) + b'\x48X\0'*999 + b'\x08X\0'
     repeated = element(pack('<I', fx.NAME), ref(), attr)
     small = one(log(132, b'a'*2, repeated), xml=True)[0]

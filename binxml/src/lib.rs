@@ -10,4 +10,4 @@ mod value;
 pub type Fault = (usize, &'static str);
 pub type Read<T> = Result<T, Fault>;
 
-pub use document::{Element, Node, line};
+pub use document::{Element, Node, json_line, line};

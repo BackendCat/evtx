@@ -3,6 +3,9 @@ mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Prim.Native.Nat use ℕ, ◌≤◌, ◌<◌
 from Rattle.document.crate.given use attributes-given, xml-given
+from std.Bool use false
+from Rattle.document.crate.given use json_pairs-given, json-given
+from Rattle.document.specs use pairs, children, head
 from Rattle.document.specs use Bytes, Item, attributes as attrs, opening, xml as emit, forest, count
 from RattleOwnership.References use RefValue, MutValue
 from std.List use ◌++◌
@@ -48,4 +51,24 @@ bind = record {
 abbrev pub seen {𝓁} : seen-given {𝓁, _}
 seen = record {
   loop-entry = λ now. contains now.entry-iterator now.offset ≡ contains now.args.active.now now.offset;
+}
+
+abbrev pub json_pairs {𝓁} : json_pairs-given {𝓁, _}
+json_pairs = record {
+  loop-pair = λ now. (length now.out.old < 8388608) ×
+    (now.out.old ++ pairs now.more now.pair-iterator ≡ now.args.out.old ++ pairs false now.attributes.now);
+}
+
+abbrev pub json-size : MutValue Bytes → RefValue Item → ℕ
+json-size _ item = count item.now.2
+
+abbrev pub json {𝓁} : json-given {𝓁, _}
+json = record {
+  loop-child = λ now.
+    (length now.out.old < 8388608) ×
+    (count (forest now.child-iterator) ≤ count now.item.now.2) ×
+    (length now.out.old + length (children now.more (forest now.child-iterator))
+      ≡ length now.args.out.old + length (head now.item.now.0 now.item.now.1) + length (children false now.item.now.2)) ×
+    (now.out.old ++ children now.more (forest now.child-iterator)
+      ≡ now.args.out.old ++ head now.item.now.0 now.item.now.1 ++ children false now.item.now.2);
 }

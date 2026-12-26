@@ -73,3 +73,29 @@ accepted (some _) = true
 abbrev pub name : Child → Bytes
 name (element n _ _) = n
 name (value _) = []
+
+-- JSON tree in docs/json.md. A separator belongs to the following item.
+abbrev pub string : Bytes → Bytes
+string s = [ 34 ] ++ encoded false s ++ [ 34 ]
+
+abbrev pub comma : Bool → Bytes
+comma more = cond more [ 44 ] []
+
+abbrev pub pairs : Bool → Attributes → Bytes
+pairs more [] = []
+pairs more (p ∷ ps) = comma more ++ [ 91 ] ++ string p.0 ++ [ 44 ] ++
+  string p.1 ++ [ 93 ] ++ pairs true ps
+
+abbrev pub head : Bytes → Attributes → Bytes
+head n a = [ 123, 34, 110, 97, 109, 101, 34, 58 ] ++ string n ++
+  [ 44, 34, 97, 116, 116, 114, 105, 98, 117, 116, 101, 115, 34, 58, 91 ] ++
+  pairs false a ++ [ 93, 44, 34, 99, 104, 105, 108, 100, 114, 101, 110, 34, 58, 91 ]
+
+abbrev pub children : Bool → Forest → Bytes
+children more empty = []
+children more (text s rest) = comma more ++ string s ++ children true rest
+children more (tag n a cs rest) =
+  comma more ++ head n a ++ children false cs ++ [ 93, 125 ] ++ children true rest
+
+abbrev pub json : Item → Bytes
+json it = head it.0 it.1 ++ children false it.2 ++ [ 93, 125 ]
