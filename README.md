@@ -133,8 +133,8 @@ Edits can leave no trace. Compare with protected backups or forwarded events.
 
 ## Other readers
 
-[evtx_dump](https://github.com/omerbenamram/evtx) is faster and adds message
-text. [danderspritz-evtx](https://github.com/fox-it/danderspritz-evtx)
+[evtx_dump](https://github.com/omerbenamram/evtx) adds messages via `--messages PATH` or
+matching `--mta FILE`. Speed varies. [danderspritz-evtx](https://github.com/fox-it/danderspritz-evtx)
 specializes in removed events. [Compare recovery on public files](docs/triage.md#other-readers).
 
 ## Use it as a library
