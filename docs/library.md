@@ -22,7 +22,7 @@ bazel_dep(name = "evtx")
 git_override(
     module_name = "evtx",
     remote = "https://github.com/BackendCat/evtx.git",
-    tag = "v0.2.1",
+    tag = "v1.0.0",
 )
 local_path_override(
     module_name = "rattle",

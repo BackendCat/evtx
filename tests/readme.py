@@ -17,7 +17,7 @@ import tempfile
 root = Path(__file__).resolve().parents[1]
 readme = (root / 'README.md').read_text()
 texts = {name: (root / name).read_text() for name in
-         ['README.md', 'CHANGELOG.md', 'CONTRIBUTING.md', 'SECURITY.md', 'docs/guarantees.md', 'docs/json.md', 'docs/design.md', 'docs/triage.md', 'docs/binxml.md', 'THIRD_PARTY.md']}
+         ['README.md', 'CHANGELOG.md', 'CONTRIBUTING.md', 'SECURITY.md', 'docs/guarantees.md', 'docs/json.md', 'docs/design.md', 'docs/triage.md', 'docs/stable.md', 'docs/library.md', 'docs/binxml.md', 'THIRD_PARTY.md']}
 
 usage = re.search(r'const USAGE: &str = "(.*?)";', (root / 'cli/src/main.rs').read_text(), re.DOTALL)[1]
 assert len(readme.split()) <= 900
@@ -46,6 +46,7 @@ if r'\"reason\":\"output failure\"' in (root / 'cli/src/main.rs').read_text():
 listed = set(re.findall(r'`([A-Za-z.][\w.\-]*(?: [\w.\-,]+)+)`', texts['docs/json.md'][texts['docs/json.md'].index('## Reasons'):]))
 assert code == listed, (code - listed, listed - code)
 
+assert re.findall(r'tag = "v([\d.]+)"', texts['docs/library.md']) == [version]
 if len(sys.argv) > 1:
     program, examples = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
     assert program.name == 'evtx' and os.access(program, os.X_OK)
@@ -57,7 +58,7 @@ if len(sys.argv) > 1:
         for (_, script, _), (_, output, status) in zip(blocks[::2], blocks[1::2]):
             # The downloads are here already.
             script = re.sub(r'^(?:curl|tar|PATH=).*\n', '', script, flags=re.MULTILINE)
-            run = subprocess.run(['bash', '-o', 'pipefail', '-c', script], cwd=work, capture_output=True, text=True,
+            run = subprocess.run(['bash', '-c', script], cwd=work, capture_output=True, text=True,
                                  env={**os.environ, 'PATH': f'{program.parent}:{os.environ["PATH"]}'})
             assert (run.returncode, run.stdout) == (int(status or 0), output), (script, run)
     # The event that was hidden in one log is in the other, which was copied before.

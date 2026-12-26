@@ -13,11 +13,11 @@ It remains at byte 74288.
 
 <!-- script -->
 ```bash
-curl -fLO https://github.com/BackendCat/evtx/releases/download/v0.2.1/evtx-0.2.1-linux-x86_64.tar.gz
-tar -xf evtx-0.2.1-linux-x86_64.tar.gz
-PATH=$PWD/evtx-0.2.1-linux-x86_64:$PATH
-curl -fLO https://raw.githubusercontent.com/fox-it/danderspritz-evtx/5e0adbee6d06bf640133815e8a21b37a371281d2/examples/pre-Security.evtx
-curl -fLO https://raw.githubusercontent.com/fox-it/danderspritz-evtx/5e0adbee6d06bf640133815e8a21b37a371281d2/examples/post-Security.evtx
+curl -fLO https://github.com/BackendCat/evtx/releases/download/v1.0.0/evtx-1.0.0-linux-x86_64.tar.gz &&
+tar -xf evtx-1.0.0-linux-x86_64.tar.gz &&
+PATH=$PWD/evtx-1.0.0-linux-x86_64:$PATH &&
+curl -fLO https://raw.githubusercontent.com/fox-it/danderspritz-evtx/5e0adbee6d06bf640133815e8a21b37a371281d2/examples/pre-Security.evtx &&
+curl -fLO https://raw.githubusercontent.com/fox-it/danderspritz-evtx/5e0adbee6d06bf640133815e8a21b37a371281d2/examples/post-Security.evtx &&
 evtx pre-Security.evtx post-Security.evtx
 ```
 
@@ -47,10 +47,11 @@ What each byte is, on stderr. Look for DAMAGE:
 ```
 <!-- status 1 -->
 
-Read the hidden event with `jq`.
+Bash with `pipefail` keeps status 1 for damage through `jq`.
 
 <!-- script -->
 ```bash
+set -o pipefail
 evtx --flat post-Security.evtx 2> summary.txt |
   jq 'select(.__hidden == "true") | {EventRecordID, EventID, PreviousTime, NewTime, ProcessName}'
 ```
@@ -81,20 +82,20 @@ Proved on x86-64 Linux with AVX2.
 [Mac, ARM Linux and older PCs](docs/portable.md) have optional `-unproved` downloads.
 Unproved means this build lacks Rattle's compiler proof.
 For these files set `file` as in [Download and check](docs/portable.md#download-and-check), then run
-`gh attestation verify "$file" --repo BackendCat/evtx --source-ref refs/tags/v0.2.1 --signer-workflow BackendCat/evtx/.github/workflows/unproved.yml`.
+`gh attestation verify "$file" --repo BackendCat/evtx --source-ref refs/tags/v1.0.0 --signer-workflow BackendCat/evtx/.github/workflows/unproved.yml`.
 
 ### Proved build
 
 No dependencies.
 
 ```sh
-curl -fLO https://github.com/BackendCat/evtx/releases/download/v0.2.1/evtx-0.2.1-linux-x86_64.tar.gz
-curl -fLO https://github.com/BackendCat/evtx/releases/download/v0.2.1/evtx-0.2.1-linux-x86_64.tar.gz.sha256
-sha256sum -c evtx-0.2.1-linux-x86_64.tar.gz.sha256 && tar -xf evtx-0.2.1-linux-x86_64.tar.gz
-sudo install evtx-0.2.1-linux-x86_64/evtx /usr/local/bin/
+curl -fLO https://github.com/BackendCat/evtx/releases/download/v1.0.0/evtx-1.0.0-linux-x86_64.tar.gz &&
+curl -fLO https://github.com/BackendCat/evtx/releases/download/v1.0.0/evtx-1.0.0-linux-x86_64.tar.gz.sha256 &&
+sha256sum -c evtx-1.0.0-linux-x86_64.tar.gz.sha256 && tar -xf evtx-1.0.0-linux-x86_64.tar.gz &&
+sudo install evtx-1.0.0-linux-x86_64/evtx /usr/local/bin/
 ```
 
-Verify with `gh attestation verify evtx-0.2.1-linux-x86_64.tar.gz --repo BackendCat/evtx`.
+Verify with `gh attestation verify evtx-1.0.0-linux-x86_64.tar.gz --repo BackendCat/evtx`.
 
 ## A folder of logs
 
@@ -142,7 +143,7 @@ specializes in removed events. [Compare recovery on public files](docs/triage.md
 In a [Rattle](https://github.com/anthropics/rattle) build, `framing::header` accounts for each input byte exactly once.
 The same [coverage guarantee](docs/guarantees.md) applies to chunk and slack partitions.
 The proof covers the supplied slice. Your code selects the bytes and handles errors.
-The API may change. [Build this example](docs/library.md).
+See the [1.x contract](docs/stable.md) for framing and `--flat-v1`. [Build this example](docs/library.md).
 
 In `MODULE.bazel`
 

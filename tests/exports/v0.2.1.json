@@ -1,0 +1,37 @@
+{
+  "clean": [
+    0,
+    "{\"__file\":\"clean.evtx\",\"__offset\":\"4608\",\"__id\":\"1\",\"__written\":\"1970-01-01T00:00:00.0000000Z\",\"Event\":\"line\\u000A\\\"\\\\<&>\\u0009\\u000D</Event>\\u000A<Event>\ud83c\udf08\"}\n{\"__file\":\"clean.evtx\",\"__offset\":\"4792\",\"__id\":\"2\",\"__written\":\"1970-01-01T00:00:00.0000000Z\",\"Event\":\"ok\"}\n{\"__end\":\"evtx\",\"records\":2,\"status\":0}\n",
+    "{\"file\":\"clean.evtx\",\"kind\":\"file-header\",\"start\":\"0\",\"end\":\"4096\"}\n{\"file\":\"clean.evtx\",\"kind\":\"chunk-header\",\"start\":\"4096\",\"end\":\"4608\"}\n{\"file\":\"clean.evtx\",\"kind\":\"record\",\"start\":\"4608\",\"end\":\"4792\",\"id\":\"1\"}\n{\"file\":\"clean.evtx\",\"kind\":\"record\",\"start\":\"4792\",\"end\":\"4848\",\"id\":\"2\"}\n{\"file\":\"clean.evtx\",\"kind\":\"zero\",\"start\":\"4848\",\"end\":\"69632\"}\n"
+  ],
+  "loss": [
+    0,
+    "{\"__file\":\"loss.evtx\",\"__offset\":\"4608\",\"__id\":\"1\",\"__written\":\"1970-01-01T00:00:00.0000000Z\",\"Event\":\"line\\u000A\\\"\\\\<&>\\u0009\\u000D</Event>\\u000A<Event>\ud83c\udf08\"}\n{\"__file\":\"loss.evtx\",\"__offset\":\"4792\",\"__id\":\"2\",\"__written\":\"1970-01-01T00:00:00.0000000Z\",\"__partial\":\"true\",\"Event\":\"\u00ff\"}\n{\"__end\":\"evtx\",\"records\":2,\"status\":0}\n",
+    "{\"file\":\"loss.evtx\",\"kind\":\"file-header\",\"start\":\"0\",\"end\":\"4096\"}\n{\"file\":\"loss.evtx\",\"kind\":\"chunk-header\",\"start\":\"4096\",\"end\":\"4608\"}\n{\"file\":\"loss.evtx\",\"kind\":\"record\",\"start\":\"4608\",\"end\":\"4792\",\"id\":\"1\"}\n{\"file\":\"loss.evtx\",\"kind\":\"partial\",\"start\":\"4792\",\"end\":\"4848\",\"id\":\"2\",\"at\":\"4838\",\"reason\":\"unknown ANSI code page\"}\n{\"file\":\"loss.evtx\",\"kind\":\"zero\",\"start\":\"4848\",\"end\":\"69632\"}\n"
+  ],
+  "covered": [
+    1,
+    "{\"__file\":\"covered.evtx\",\"__offset\":\"4608\",\"__id\":\"1\",\"__written\":\"1970-01-01T00:00:00.0000000Z\",\"__partial\":\"true\",\"Event\":\"line\\u000A\\\"\\\\<&>\\u0009\\u000D</Event>\\u000A<Event>\ud83c\udf08\"}\n{\"__file\":\"covered.evtx\",\"__offset\":\"4792\",\"__id\":\"2\",\"__written\":\"1970-01-01T00:00:00.0000000Z\",\"__source\":\"covered\",\"__hidden\":\"true\",\"Event\":\"ok\"}\n{\"__end\":\"evtx\",\"records\":2,\"status\":1}\n",
+    "{\"file\":\"covered.evtx\",\"kind\":\"file-header\",\"start\":\"0\",\"end\":\"4096\"}\n{\"file\":\"covered.evtx\",\"kind\":\"chunk-header\",\"start\":\"4096\",\"end\":\"4608\"}\n{\"file\":\"covered.evtx\",\"kind\":\"partial\",\"start\":\"4608\",\"end\":\"4792\",\"id\":\"1\",\"at\":\"4780\",\"reason\":\"bytes after end token\",\"damage\":true}\n{\"file\":\"covered.evtx\",\"kind\":\"record\",\"source\":\"covered\",\"start\":\"4792\",\"end\":\"4848\",\"id\":\"2\",\"at\":\"4792\",\"reason\":\"event hidden behind another\",\"damage\":true}\n{\"file\":\"covered.evtx\",\"kind\":\"zero\",\"start\":\"4848\",\"end\":\"69632\"}\n"
+  ],
+  "absent": [
+    2,
+    "{\"__end\":\"evtx\",\"records\":0,\"status\":2}\n",
+    "{\"file\":\"absent.evtx\",\"kind\":\"error\",\"at\":\"0\",\"reason\":\"cannot stat file\"}\n"
+  ],
+  "--xml": [
+    0,
+    "<Event>line&#10;&quot;\\&lt;&amp;&gt;&#9;&#13;&lt;/Event&gt;&#10;&lt;Event&gt;\ud83c\udf08</Event>\n<Event>ok</Event>\n",
+    "{\"file\":\"clean.evtx\",\"kind\":\"file-header\",\"start\":\"0\",\"end\":\"4096\"}\n{\"file\":\"clean.evtx\",\"kind\":\"chunk-header\",\"start\":\"4096\",\"end\":\"4608\"}\n{\"file\":\"clean.evtx\",\"kind\":\"record\",\"start\":\"4608\",\"end\":\"4792\",\"id\":\"1\"}\n{\"file\":\"clean.evtx\",\"kind\":\"record\",\"start\":\"4792\",\"end\":\"4848\",\"id\":\"2\"}\n{\"file\":\"clean.evtx\",\"kind\":\"zero\",\"start\":\"4848\",\"end\":\"69632\"}\n"
+  ],
+  "--jsonl": [
+    0,
+    "{\"file\":\"clean.evtx\",\"offset\":\"4608\",\"id\":\"1\",\"written\":\"1970-01-01T00:00:00.0000000Z\",\"tree\":{\"name\":\"Event\",\"attributes\":[],\"children\":[\"line\\u000A\\\"\\\\<&>\\u0009\\u000D</Event>\\u000A<Event>\ud83c\udf08\"]}}\n{\"file\":\"clean.evtx\",\"offset\":\"4792\",\"id\":\"2\",\"written\":\"1970-01-01T00:00:00.0000000Z\",\"tree\":{\"name\":\"Event\",\"attributes\":[],\"children\":[\"ok\"]}}\n",
+    "{\"file\":\"clean.evtx\",\"kind\":\"file-header\",\"start\":\"0\",\"end\":\"4096\"}\n{\"file\":\"clean.evtx\",\"kind\":\"chunk-header\",\"start\":\"4096\",\"end\":\"4608\"}\n{\"file\":\"clean.evtx\",\"kind\":\"record\",\"start\":\"4608\",\"end\":\"4792\",\"id\":\"1\"}\n{\"file\":\"clean.evtx\",\"kind\":\"record\",\"start\":\"4792\",\"end\":\"4848\",\"id\":\"2\"}\n{\"file\":\"clean.evtx\",\"kind\":\"zero\",\"start\":\"4848\",\"end\":\"69632\"}\n"
+  ],
+  "--summary": [
+    0,
+    "status\tevents\thidden\tslack\tpartial\tgaps\txml_gaps\tresets\tback\tback_max\tback_at\t1102\t104\tuntimed\tfirst_id\tlast_id\tfirst_utc\tlast_utc\tclear_targets\tfile\n0\t2\t0\t0\t0\t0\t0\t0\t0\t-\t-\t0\t0\t0\t1\t2\t1970-01-01 00:00:00.0000000\t1970-01-01 00:00:00.0000000\t[]\tclean.evtx\n",
+    "{\"file\":\"clean.evtx\",\"kind\":\"file-header\",\"start\":\"0\",\"end\":\"4096\"}\n{\"file\":\"clean.evtx\",\"kind\":\"chunk-header\",\"start\":\"4096\",\"end\":\"4608\"}\n{\"file\":\"clean.evtx\",\"kind\":\"record\",\"start\":\"4608\",\"end\":\"4792\",\"id\":\"1\"}\n{\"file\":\"clean.evtx\",\"kind\":\"record\",\"start\":\"4792\",\"end\":\"4848\",\"id\":\"2\"}\n{\"file\":\"clean.evtx\",\"kind\":\"zero\",\"start\":\"4848\",\"end\":\"69632\"}\n"
+  ]
+}

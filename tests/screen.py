@@ -2,6 +2,7 @@
 
 import json
 import os
+import re
 from pathlib import Path
 from struct import pack, pack_into
 import subprocess
@@ -158,7 +159,9 @@ def terminal():
 
 
 def calls():
-    assert run('--version')[0].startswith('evtx 0.')
+    module = (Path(__file__).resolve().parents[1] / 'MODULE.bazel').read_text()
+    version = re.search(r'version = "(.*)"', module)[1]
+    assert run('--version')[0] == f'evtx {version}\n'
     assert 'usage' in run(status=2)[1]
     assert 'only one of' in run('--xml', '--flat', 'x', status=2)[1]
     Path('-x.evtx').write_bytes(fx.header() + fx.chunk())

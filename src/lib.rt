@@ -393,3 +393,32 @@ pub fn slack(bytes: &[u8], start: usize) -> Vec<(usize, usize, u8)>
     }
     parts
 }
+
+#[test]
+fn framing_contract()
+    panics_only_if { ⊤ }
+{
+    let spans: Vec<(usize, usize, u8)> = header(b"ElfFile");
+    assert!(spans.len() == 1 && spans[0].2 == 5);
+    assert!(FILE_HEADER == 1);
+    assert!(CHUNK_HEADER == 2);
+    assert!(CANDIDATE == 3);
+    assert!(ZERO == 4);
+    assert!(SHORT_FILE == 5);
+    assert!(FILE_MAGIC == 6);
+    assert!(FILE_SHAPE == 7);
+    assert!(FILE_CRC == 8);
+    assert!(SHORT_CHUNK == 9);
+    assert!(CHUNK_MAGIC == 10);
+    assert!(FREE_OFFSET == 11);
+    assert!(CHUNK_SHAPE == 12);
+    assert!(CHUNK_CRC == 13);
+    assert!(EVENTS_CRC == 14);
+    assert!(BAD_SIZE == 15);
+    assert!(RECORD_MAGIC == 16);
+    assert!(SIZE_COPY == 17);
+    assert!(SLACK == 18);
+    assert!(SHORT_RECORD == 19);
+    assert!(PADDING == 20);
+    assert!(STALE == 254);
+}

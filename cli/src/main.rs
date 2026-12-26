@@ -19,7 +19,7 @@ use account::{Account, Listing};
 use std::fs::{self, File};
 use std::io::{self, BufWriter, IsTerminal, Read, Stdout, Write};
 
-pub const VERSION: &str = "0.2.1";
+pub const VERSION: &str = "1.0.0";
 
 const USAGE: &str = "usage: evtx [OPTION...] FILE|FOLDER...
 
@@ -30,6 +30,7 @@ in folders below. Without an option it says what is there and what is damaged.
   --recover        also decode old records in unused space
   --carve          scan for raw chunks without a file header (status at least 1)
   --flat           write the events as JSON fields, then a last line that counts them
+  --flat-v1        same flat format, version 1 including flags and exit status
   --jsonl, --json  write them as JSON trees that keep the order of everything
   --xml            write them as XML, one document on each line
   --account        say on stderr what each byte of the files is
@@ -97,6 +98,7 @@ impl Dump {
             event.fault,
             partial,
             event.id.and(event.source),
+            event.omitted,
         )?;
         if event.limit < end {
             self.account.span(
@@ -112,6 +114,7 @@ impl Dump {
                 })),
                 None,
                 event.source.filter(|&source| source == "slack"),
+                false,
             )?;
         }
         Ok(())
@@ -198,7 +201,7 @@ impl Dump {
                 sequence.header(&mut self.account, path, size, block)?;
                 for span in framing::header(block) {
                     self.account
-                        .span(path, block, base, span, None, None, None, None)?;
+                        .span(path, block, base, span, None, None, None, None, false)?;
                 }
             } else if let Some(sender) = &jobs {
                 let (tx, rx) = mpsc::channel();
@@ -304,7 +307,7 @@ impl Dump {
             } else {
                 let gap = head.unwrap_or(if used == CHUNK { used - 51 } else { used });
                 self.account.span(path, b, base, (0, gap, account::OUTSIDE),
-                                  None, None, None, None)?;
+                                  None, None, None, None, false)?;
                 gap
             };
             bytes.copy_within(step..used, 0);
@@ -408,7 +411,7 @@ fn run() -> io::Result<u8> {
             let format = match path {
                 "--xml" => Some(Format::Xml),
                 "--jsonl" | "--json" => Some(Format::Json),
-                "--flat" => Some(Format::Flat),
+                "--flat" | "--flat-v1" => Some(Format::Flat),
                 _ => None,
             };
             if let Some(format) = format {

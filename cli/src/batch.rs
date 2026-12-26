@@ -48,6 +48,7 @@ pub struct Event {
     /// All of the event is there, and something else stands for one value.
     pub repaired: bool,
     pub length: usize,
+    pub omitted: bool,
     /// UTC, with fractional seconds for the summary.
     pub time: Option<String>,
     /// What to decode next: a record hidden in the rest of this one.
@@ -212,6 +213,7 @@ pub fn decode(
         fault: None,
         repaired: false,
         length: 0,
+        omitted: false,
         time: None,
         next: None,
     };
@@ -274,6 +276,7 @@ pub fn decode(
     // Charge only this event's part of the account. It ends before any
     // covered record, so no two events can spend the same input bytes.
     let span_bytes = event.limit - start;
+    event.omitted = true;
     match render::record(line, mode, file, offset, id, written, &decoded.root, partial, source, span_bytes) {
         Ok(()) => {
             // Escapes for the terminal can grow a line after rendering.
@@ -285,6 +288,7 @@ pub fn decode(
             event.repaired = decoded.fault.is_none() && repair.is_some();
             event.fault = decoded.fault.or(repair);
             event.length = line.len();
+            event.omitted = false;
             event.time = time(&decoded.root, written, options.summary);
             if options.summary {
                 (event.clear, event.original_id) = details(&decoded.root);

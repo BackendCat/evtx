@@ -5,6 +5,9 @@ from native.List use get_elem?-eq-get_or
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.framing.specs use feed_empty, feed_next, extend, classify, recovered_push, pushed, found, lookup, byte_at
 from Rattle.framing.specs use octet
+from Rattle.framing.specs use Covers, append_block, Span, physical
+from Prim.Native.Nat use ℕ, ◌+◌
+from std.List use List, ◌++◌
 from Rattle.framing.crate.needs use octet-returns-goal, word-returns-goal
 
 pub octet-returns {𝓁} : octet-returns-goal {𝓁}
@@ -16,3 +19,9 @@ pub ruleset default_tactic = (auto, feed_empty, feed_next, extend, classify, rec
 
 pub word-returns {𝓁} : word-returns-goal {𝓁}
 word-returns known = grind (auto, get_elem?-eq-get_or known.args.bytes.now 0)
+
+-- A caller can compose coverage proofs at the original type.
+compose : (base size : ℕ) (prior local : List Span)
+        → Covers 0 base prior → Covers 0 size local
+        → Covers 0 (base + size) (prior ++ physical base local)
+compose = append_block

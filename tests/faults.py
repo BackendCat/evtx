@@ -78,6 +78,8 @@ FAULTS = [
      'Err(reason) => event.fault = (!reason.starts_with("flat key")).then_some((start, reason))', CLI, 'hostile.py'),
     ('an event is cut where the key budget ends', 'cli/src/flat.rs',
      'return Err(KEY_LIMIT);', 'return Ok(());', CLI, 'hostile.py'),
+    ('lost output in slack is treated as a torn frame', 'cli/src/account.rs',
+     'error.is_some() && !omitted', 'error.is_some()', CLI, 'projection.py'),
     ('a log can supply the end marker', 'cli/src/flat.rs',
      '        if key.starts_with("__") {', '        if key.starts_with("___") {', CLI, 'projection.py'),
     ('the trailer omits a record', 'cli/src/main.rs',

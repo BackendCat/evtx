@@ -16,6 +16,7 @@ check() {
 check damage.py --all
 check values.py
 check projection.py
+check stable.py
 check triage.py
 check hostile.py
 check screen.py

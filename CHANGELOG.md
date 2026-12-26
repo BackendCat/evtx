@@ -1,5 +1,16 @@
 # Changelog
 
+## 1.0.0 - 2026-12-26
+
+From 0.2.1, keep `--flat` and existing exports. The new spelling
+`--flat-v1` selects the same format. The [1.x contract](docs/stable.md)
+covers the event fields, end line, exit status and framing interface.
+The tests replay exports from all three 0.x releases.
+
+With `--recover`, an output limit could drop a decoded event in slack
+without reporting damage. The account now marks the loss and the exit
+status is 1 unless a failure takes precedence.
+
 ## 0.2.1 - 2026-12-26
 
 - Add optional unproved builds for macOS, ARM64 Linux and older x86-64 Linux PCs. See [installation](docs/portable.md).

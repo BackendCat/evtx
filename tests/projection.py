@@ -2,7 +2,7 @@
 
 import json
 from pathlib import Path
-from struct import pack
+from struct import pack, pack_into
 import subprocess
 
 from damage import PROGRAM, one
@@ -32,8 +32,9 @@ def nodes(start, children):
     return result
 
 
-def project(items, extra=(), headers=()):
+def project(items, extra=(), headers=(), before=()):
     payload = [
+        *before,
         ('System', [], [('EventID', [], literal('7')), ('EventRecordID', [], literal('900')), *headers]),
         ('EventData', [], items),
         ('UserData', [], [('Session', [('Code', '03')], [('User', [], literal(fx.TEXT))])]),
@@ -74,6 +75,20 @@ def limits():
             spans = [s for s in map(json.loads, run.stderr.splitlines()) if s.get('damage')]
             assert len(spans) == 1 and spans[0]['start'] == '4608'
             assert spans[0]['reason'] in ('flat field limit', 'flat field path limit')
+            # Mark the same record as unused. A decoded event requested
+            # with --recover still counts as lost if it cannot be printed.
+            head, block = content[:4096], content[4096:]
+            pack_into('<Q', head, 24, 1)
+            pack_into('<I', head, 124, fx.crc32(head[:120]))
+            pack_into('<QQQQIII', block, 8, 1, 0, 1, 0, 128, 0, 512)
+            path.write_bytes(head + fx.checksums(block))
+            run = subprocess.run([PROGRAM, '--recover', '--flat-v1', '--account-json', path],
+                                 capture_output=True, timeout=10)
+            assert run.returncode == 1, run.stderr
+            assert run.stdout == b'{"__end":"evtx","records":0,"status":1}\n'
+            faults = [s for s in map(json.loads, run.stderr.splitlines()) if s.get('damage')]
+            assert len(faults) == 1 and faults[0]['source'] == 'slack', run.stderr
+            assert faults[0]['reason'] == spans[0]['reason']
 
 
 if __name__ == '__main__':
@@ -99,5 +114,7 @@ if __name__ == '__main__':
     assert '__partial' not in row and row['Event.__partial'] == 'true'
     assert '__hidden' not in row and row['Event.__hidden'] == 'true'
     assert '__source' not in row and row['Event.__source'] == 'covered'
+    collision = project([], before=[('EventID', [], literal('other'))])
+    assert collision['EventID'] == 'other' and collision['EventID#2'] == 7
     limits()
     print('flat fields, collisions and end marker checks passed')

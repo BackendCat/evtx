@@ -3,7 +3,7 @@
 The events go to standard output, one on each line that ends with byte 10. The account and all messages go to standard error. Both are UTF-8, and
 JSON has one object on each line. Check the status too. A program that writes to a full disk can leave whole lines and still have lost some.
 
-Within 0.2, a later version can add fields, kinds and reasons. It doesn't change the meaning of those that are here.
+Use `--flat-v1` or `--flat` for the [1.x flat format](stable.md). Read the flags on each event even when the exit status is zero.
 
 ## Flat events with `--flat`
 
@@ -35,7 +35,12 @@ Unnamed fields count only unnamed `Data` elements. Direct text is joined. An emp
 leaf with no other attributes gives `""`. An absent value has no field. A dot or
 an underscore in a supplied name can look like a path. Use `--jsonl` if structure matters.
 
-The reserved System keys are `EventID`, `Version`, `Level`, `Task`, `Opcode`,
+A flat key alone cannot establish where a field came from. For example,
+an element called `EventID` directly under `Event` can precede `System`.
+Its text then takes `EventID`. The System value, which can be numeric,
+takes `EventID#2` if that name is free. Use `--jsonl` to check the parent.
+
+For named `Data` fields, the reserved System keys are `EventID`, `Version`, `Level`, `Task`, `Opcode`,
 `Keywords`, `EventRecordID`, `Channel` and `Computer`, plus names starting with
 `Provider_`, `EventID_`, `TimeCreated_`, `Correlation_`, `Execution_` or `Security_`.
 
@@ -229,7 +234,7 @@ Any other reason on an event is a place where [its encoding](binxml.md) breaks a
 | `chunk beyond declared count` | Events in blocks that this old header doesn't count. They were read. Some programs skip them. |
 | `oldest chunk follows the newest` | A log of a fixed size went round. |
 | `nonzero slack` | Old bytes behind the last event of a block. By default the overview counts possible frames. |
-| `event in slack` | An old record in unused space was read. The account gives it `source` `slack`. An undecodable frame there is `unreadable` without `damage`. The flat key limit on a decoded event still reports `damage`. |
+| `event in slack` | An old record in unused space was read. The account gives it `source` `slack`. An undecodable frame there is `unreadable` without `damage`. An output limit that drops a decoded event still reports `damage`. |
 | `illegal XML character` | XML alone shows a named mark. JSON keeps the character. |
 | `unpaired surrogate`, `invalid SYSTEMTIME` | A value was repaired. |
 | `unknown ANSI code page` | Text with bytes over 127 that doesn't say its code page. It was read as Windows-1252. |
