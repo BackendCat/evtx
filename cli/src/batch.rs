@@ -106,14 +106,14 @@ fn seconds(text: &str, precise: bool) -> Option<String> {
         }
     }
     let mut stamp = text[..19].replace('T', " ");
+    let tail = &text[19..];
+    let digits = tail.strip_suffix('Z').unwrap_or(tail);
+    let part = digits.strip_prefix('.').unwrap_or("");
+    if (!digits.is_empty() && part.is_empty()) || part.len() > 7
+        || !part.bytes().all(|c| c.is_ascii_digit()) {
+        return None;
+    }
     if precise {
-        let tail = &text[19..];
-        let digits = tail.strip_suffix('Z').unwrap_or(tail);
-        let part = digits.strip_prefix('.').unwrap_or("");
-        if (!digits.is_empty() && part.is_empty()) || part.len() > 7
-            || !part.bytes().all(|c| c.is_ascii_digit()) {
-            return None;
-        }
         stamp.push('.');
         stamp.push_str(part);
         for _ in part.len()..7 {

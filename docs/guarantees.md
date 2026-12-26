@@ -113,5 +113,5 @@ bound the time or memory of the program.
 
 - Status 0 is no proof that nobody touched the log. Whoever can write the file can remove an event and repair the rest. Compare with an independent copy or forwarded events.
 - Recovery is incomplete. Keep the input and check the [account](json.md). Compare `--recover` with `evtx_dump --recover-records` for unused space, and see `evtx_dump --messages` for provider text.
-- The [offline profile](binxml.md) can disagree with Windows. Check important values against Windows and the original bytes. Overview times use the first 19 characters of a timestamp of the expected shape, with the record header as fallback. They are not date validation.
+- The [offline profile](binxml.md) can disagree with Windows. Check important values against Windows and the original bytes. Overview times accept whole seconds, an optional 1-7 digit fraction and optional `Z`. Other forms use the header. Dates go unchecked.
 - Memory, time and total output can run out. Limit resources and keep partial results separate. A marker can occur literally in the input. Prefer JSON when XML would change a value.

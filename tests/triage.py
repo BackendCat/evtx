@@ -50,6 +50,14 @@ def summary(data, *flags, status=0):
 
 
 path = Path('triage.evtx')
+for suffix, year in [('+01:00', '1970'), ('.123456700Z', '1970'), ('.1234567Z', '2026'), ('Z', '2026')]:
+    stamp = '2026-12-26T08:00:00' + suffix
+    payload = [('System', [], [('TimeCreated', [('SystemTime', stamp)], b'')])]
+    row = summary(log(14, b'\0\xff', nodes(fx.NAME + 21, payload)))
+    assert row['first_utc'].startswith(year), row
+    lines, _ = run(path)
+    assert any(row['first_utc'][:19] in line for line in lines), (stamp, lines)
+
 block = fx.chunk()
 whole = fx.record(9, b'', 1, b'o\0k\0')
 broken = fx.record(10, b'', 1, b'a\0\0\xd8b\0')
