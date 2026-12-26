@@ -1,7 +1,10 @@
 # evtx
 
-Reads Windows event logs (.evtx) on Linux and says which bytes it could not read.<br>
-**If an intruder removed an event, most readers show you the rest and say nothing. If the edit left a trace, this one shows you where, and the removed event itself if it is still in the file.**
+Need to read a damaged Windows event log (`.evtx`) on Linux?
+evtx by BackendCat marks unreadable bytes and flags hidden events it finds.
+
+In a proved [Rattle](https://github.com/anthropics/rattle) build, the ranges in each header or chunk have no gaps or overlaps.
+Tests cover recovery of hidden events.
 
 [![proved build](https://github.com/BackendCat/evtx/actions/workflows/proved.yml/badge.svg)](https://github.com/BackendCat/evtx/actions/workflows/proved.yml)
 [![platform: x86-64 Linux](https://img.shields.io/badge/platform-x86--64%20Linux-e9a93c)](#install)
@@ -9,7 +12,15 @@ Reads Windows event logs (.evtx) on Linux and says which bytes it could not read
 
 ## Example
 
-Fox-IT published a Security log before and after they removed an event with `eventlogedit`, from an intruder's toolkit that leaked in 2017. It repairs the checksums. In an empty folder:
+Fox-IT removed an event and fixed the checksums. It still shows up at byte 74288.
+Hidden events are marked `partial` even when whole.
+
+```text
+$ evtx post-Security.evtx
+    byte 74288: a whole event is hidden there, probably a removed one. --flat shows it, marked partial (960 bytes)
+```
+
+Try both logs below.
 
 <!-- script -->
 ```bash
@@ -45,7 +56,7 @@ What each byte is, on stderr. Look for DAMAGE:
 ```
 <!-- status 1 -->
 
-Byte 74288 holds the removed event. Here it is, with `jq`:
+Read the hidden event with `jq`:
 
 <!-- script -->
 ```bash
@@ -123,10 +134,10 @@ On 44,588 events of 23 public logs, 338,287 of 338,354 values were the same as i
 
 ## Guarantees
 
-evtx is written in [Rattle](https://github.com/anthropics/rattle), a language like Rust with a proof checker. Proved:
+Rattle is a Rust-like language. In a build with proofs:
 
 - The ranges of a block follow each other without a gap or an overlap.
-- A record that is well framed is never refused at that step.
+- The framer keeps [well-framed records at a span start](docs/guarantees.md#find-gaps) within the declared bounds.
 - When a checksum or size is called wrong, it is wrong.
 
 Decoding values, joining blocks, files and statuses are tested, not proved. [Each promise and what holds it](docs/guarantees.md).
@@ -145,6 +156,8 @@ Decoding values, joining blocks, files and statuses are tested, not proved. [Eac
 - [The format](docs/design.md), [one event](docs/binxml.md)
 - [How to build, prove and test](CONTRIBUTING.md)
 - [Logs that an attacker wrote](SECURITY.md)
+
+Did it find something, or miss something? [Tell us](https://github.com/BackendCat/evtx/issues)
 
 ## License
 
