@@ -47,35 +47,44 @@ impl Dump {
         let mut chunk = binxml::Chunk::new(b);
         for span in spans {
             let (start, end, label) = span;
-            let mut number = None;
-            let mut failure = None;
-            if label == framing::CANDIDATE {
-                let id = wide(b, start + 8);
-                number = Some(id);
-                match chunk.decode(start + 24, end - 4) {
-                    Ok(tree) => {
-                        match render::record(
-                            &mut self.line,
-                            self.mode,
-                            file,
-                            base + start as u64,
-                            id,
-                            wide(b, start + 16),
-                            &tree,
-                        ) {
-                            Ok(()) => {
-                                if !self.output_failed && self.output.write_all(&self.line).is_err()
-                                {
-                                    self.output_error(file)?;
-                                }
-                            }
-                            Err(reason) => failure = Some((start, reason)),
-                        }
-                    }
-                    Err(problem) => failure = Some(problem),
-                }
+            let limit = if label == framing::CANDIDATE {
+                end
+            } else if label == framing::SIZE_COPY && !matches!(self.mode, Format::Sigma) {
+                framing::torn(b, start, end)
+            } else {
+                start
+            };
+            if limit == start {
+                self.account.span(file, b, base, span, None, None, false)?;
+                continue;
             }
-            self.account.span(file, b, base, span, number, failure)?;
+            let id = wide(b, start + 8);
+            let decoded = if matches!(self.mode, Format::Sigma) {
+                chunk.decode(start + 24, limit - 4).map(|tree| (tree, None))
+            } else {
+                chunk.read(start + 24, limit - 4, label == framing::SIZE_COPY)
+            };
+            let result = decoded.and_then(|(tree, fault)| {
+                render::record(
+                    &mut self.line, self.mode, file, base + start as u64,
+                    id, wide(b, start + 16), &tree, fault.is_some(),
+                ).map_err(|reason| (start, reason))?;
+                Ok(fault)
+            });
+            let (failure, partial) = match result {
+                Ok(fault) => {
+                    if !self.output_failed && self.output.write_all(&self.line).is_err() {
+                        self.output_error(file)?;
+                    }
+                    (fault, fault.is_some())
+                }
+                Err(problem) => (Some(problem), false),
+            };
+            self.account.span(file, b, base, (start, limit, label), Some(id), failure, partial)?;
+            if limit < end {
+                self.account.span(file, b, base, (limit, end, label), None,
+                    Some((limit, "gap after torn frame")), false)?;
+            }
         }
         Ok(())
     }
@@ -109,7 +118,7 @@ impl Dump {
             if base == 0 {
                 sequence.header(&mut self.account, path, size, block)?;
                 for span in framing::header(block) {
-                    self.account.span(path, block, base, span, None, None)?;
+                    self.account.span(path, block, base, span, None, None, false)?;
                 }
             } else {
                 self.chunk(&mut sequence, path, base, block)?;

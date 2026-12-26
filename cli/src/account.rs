@@ -37,10 +37,11 @@ impl Account {
         range: (usize, usize, u8),
         id: Option<u64>,
         error: Option<binxml::Fault>,
+        partial: bool,
     ) -> io::Result<()> {
         let (start, end, code) = range;
         let (kind, fault) = if let Some(f) = error {
-            ("unreadable", Some(f))
+            (if partial { "partial" } else { "unreadable" }, Some(f))
         } else {
             match code {
                 FILE_HEADER => ("file-header", None),

@@ -62,18 +62,23 @@ pub fn record(
     id: u64,
     written: u64,
     tree: &Element,
+    partial: bool,
 ) -> Result<(), &'static str> {
     out.clear();
     if matches!(mode, Format::Sigma) {
         crate::sigma::record(out, file, offset, id, written, tree)?;
     } else if matches!(mode, Format::Xml) {
-        if binxml::line(out, tree) {
+        if binxml::line(out, tree, partial) {
             return Ok(());
         } else {
             return Err("output limit");
         }
     } else {
-        out.extend_from_slice(b"{\"file\":");
+        if partial {
+            out.extend_from_slice(b"{\"partial\":true,\"file\":");
+        } else {
+            out.extend_from_slice(b"{\"file\":");
+        }
         string(out, file);
         out.extend_from_slice(
             format!(

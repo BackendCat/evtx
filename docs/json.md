@@ -49,9 +49,23 @@ and children (text or another element). For example, a minimal record is
 
 Each span has file, kind, start and end. Offsets are decimal strings in
 bytes from the start of the file. End is exclusive. Kinds are file-header,
-chunk-header, record, zero and unreadable. An ID accompanies a framed
+chunk-header, record, partial, zero and unreadable. An ID accompanies a framed
 candidate. An unreadable span has at and reason. Independent diagnostics
 have kind error or info, file, at and reason, without start or end.
 An event output failure invalidates stdout. The reader continues the
 account when stderr still works. A failed account stream can lose spans.
 Use a separate source ID if a path refers to different acquisitions.
+
+## Partial recovery
+
+The ordered stream adds a top-level boolean `"partial":true` on a
+recovered event. The matching account kind is `partial`. It carries an
+ID, span, fault location and reason. Exit status is 1. XML uses a leading
+`<!-- partial -->` comment. Many XML parsers discard comments. Join lines
+to record and partial spans in order before filtering. Do not identify
+repairs by searching the text for underscores or brackets. Real data
+can contain the same characters.
+
+Sigma stays strict. It emits no partial events. Its account keeps those
+ranges unreadable. A torn frame and the gap before the verified suffix
+can share a single unreadable span there.

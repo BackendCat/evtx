@@ -1,6 +1,6 @@
 use crate::cursor::Cursor;
 use crate::template::{Repetition, Slot, slots};
-use crate::{Element, Node, Read, value};
+use crate::{Element, Fault, Node, Read, value};
 
 // A cached name is valid for one immutable chunk.
 // Recheck the caller's window and charge the same budget on every use.
@@ -18,8 +18,27 @@ impl<'a> Chunk<'a> {
     }
 
     pub fn decode(&mut self, start: usize, end: usize) -> Read<Element> {
+        let (root, fault) = self.read(start, end, false)?;
+        match fault {
+            Some(problem) => Err(problem),
+            None => Ok(root),
+        }
+    }
+
+    pub fn read(&mut self, start: usize, end: usize, torn: bool) -> Read<(Element, Option<Fault>)> {
         let stream = Cursor::new(self.bytes, start, end)?;
+        let mut cut = end;
+        if torn {
+            // A page of zeros continuing through a missing trailer is
+            // unreliable. Do not turn it into zero IDs and epoch dates.
+            let page = (start / 4096 + 1) * 4096;
+            if page < end && self.bytes[page..end].iter().all(|&b| b == 0) {
+                cut = page;
+            }
+        }
         let mut decoder = Decoder {
+            cut,
+            fault: if torn { Some((end, "record size copy")) } else { None },
             names: &mut self.names,
             active: Vec::new(),
             scope: crate::names::Scope::new(),
@@ -31,7 +50,7 @@ impl<'a> Chunk<'a> {
         if roots.len() == 1 {
             if let Some(Node::Element(root)) = roots.pop() {
                 if root.name == "Event" {
-                    return Ok(root);
+                    return Ok((root, decoder.fault));
                 }
             }
         }
@@ -40,6 +59,8 @@ impl<'a> Chunk<'a> {
 }
 
 struct Decoder<'a> {
+    cut: usize,
+    fault: Option<Fault>,
     names: &'a mut [Option<(usize, String)>],
     active: Vec<usize>,
     scope: crate::names::Scope,
@@ -72,7 +93,11 @@ impl Decoder<'_> {
                         return Ok(());
                     }
                     if c.chunk[c.pos..c.end].iter().any(|&b| b != 0) {
-                        return Err((c.pos, "bytes after end token"));
+                        let fault = (c.pos, "bytes after end token");
+                        if depth != 0 {
+                            return Err(fault);
+                        }
+                        self.fault.get_or_insert(fault);
                     }
                     return Ok(());
                 }
@@ -124,7 +149,9 @@ impl Decoder<'_> {
                 let field = substitution(c, values, repeat)?;
                 if field.kind == 33 {
                     self.charge(field.bytes.pos, field.bytes.left())?;
-                    self.fragment(field.bytes, None, out, depth + 1)?;
+                    if field.bytes.pos < self.cut {
+                        self.fragment(field.bytes, None, out, depth + 1)?;
+                    }
                 } else if field.kind != 0 {
                     out.push(Node::Text(self.text(field)?));
                 }
@@ -165,7 +192,16 @@ impl Decoder<'_> {
             c.pos = def.end;
         }
         let table_start = c.pos;
-        let fields = slots(c)?;
+        let mut fields = slots(c)?;
+        if c.pos > self.cut {
+            // An erased type byte cannot establish NULL. Keep the
+            // dependent structure with a missing value (unassigned 127).
+            for (i, field) in fields.iter_mut().enumerate() {
+                if table_start + 6 + 4 * i >= self.cut {
+                    field.0 = 127;
+                }
+            }
+        }
         self.charge(table_start, c.pos - table_start)?;
         self.active.push(offset);
         self.fragment(def, Some(&fields), out, depth)?;
@@ -293,7 +329,25 @@ impl Decoder<'_> {
 
     fn text(&mut self, field: Slot<'_>) -> Read<String> {
         self.charge(field.bytes.pos, field.bytes.left())?;
-        value::scalar(field.kind, field.bytes)
+        let mut c = field.bytes;
+        if field.kind == 127 || c.end > self.cut {
+            let mut text = String::new();
+            if c.pos < self.cut && matches!(field.kind, 1 | 2 | 35) {
+                let width = if field.kind == 2 { 1 } else { 2 };
+                c.end = self.cut - (self.cut - c.pos) % width;
+                text = value::recover(field.kind, c, (c.end, "short text"))?;
+            }
+            text.push_str("[missing]");
+            return Ok(text);
+        }
+        match value::scalar(field.kind, c) {
+            Ok(text) => Ok(text),
+            Err(fault) => {
+                let text = value::recover(field.kind, c, fault)?;
+                self.fault.get_or_insert(fault);
+                Ok(text)
+            }
+        }
     }
 
     fn literal(&mut self, c: &mut Cursor<'_>, token: u8) -> Read<String> {

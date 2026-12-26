@@ -29,7 +29,7 @@ def sweep(log, mode, count):
             assert bad == files.keys()
             for i, path in enumerate(files, base):
                 rows = accounts[path]
-                records[sum(x['kind'] == 'record' for x in rows)] += 1
+                records[sum(x['kind'] in ('record', 'partial') for x in rows)] += 1
                 if (mode == 'cut' or i < free) and all(
                     x.get('reason', 'nonzero slack') == 'nonzero slack' for x in rows
                 ):

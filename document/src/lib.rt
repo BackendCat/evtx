@@ -62,11 +62,14 @@ fn xml(out: &mut Vec<u8>, item: &Element)
 }
 
 #[total]
-pub fn line(out: &mut Vec<u8>, root: &Element) -> bool
-    ensures accepted { result ≡ true → (out.new ≡ specs.document root.now ++ [ 10 ]) × (length out.new ≤ 8388608) }
-    ensures refused { result ≡ false → (8388608 ≤ length (specs.document root.now)) × (out.new ≡ []) }
+pub fn line(out: &mut Vec<u8>, root: &Element, partial: bool) -> bool
+    ensures accepted { result ≡ true → (out.new ≡ specs.marked partial root.now ++ [ 10 ]) × (length out.new ≤ 8388608) }
+    ensures refused { result ≡ false → (8388608 ≤ length (specs.marked partial root.now)) × (out.new ≡ []) }
 {
     out.clear();
+    if partial {
+        out.extend_from_bytes(b"<!-- partial -->");
+    }
     xml(out, root);
     if out.len() >= 8388608 {
         out.clear();

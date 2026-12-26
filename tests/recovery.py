@@ -1,0 +1,61 @@
+"""Check the damaged records in omerbenamram/evtx v0.18.0 samples."""
+
+import json
+from pathlib import Path
+import subprocess
+import sys
+
+hello = 'Microsoft-Windows-HelloForBusiness%4Operational'
+language = 'Microsoft-Windows-LanguagePackSetup%4Operational'
+broken = 'sample_with_a_bad_chunk_magic'
+types = 'types'
+
+# Physical start, ID, fault location and surviving text.
+cases = {
+    hello: [(8080, 6, 8460, '<EventID>[missing]')],
+    language: [(12024, 17, 12404, 'Guid="[missing]"')],
+    broken: [
+        (12224, 46741, 12692, '<EventID>[missing]'),
+        (470632, 47640, 471132, 'Microsoft.W[missing]'),
+        (650816, 45933, 651316, 'Microsoft.Windows.ContentDelive[missing]'),
+    ],
+    'post-Security': [(73608, 104, 74280, '<EventRecordID>104<')],
+    types: [
+        (14104, 15, 14463, 'x_______\x7fy'),
+        (15648, 19, 16023, 'a_b'),
+        (16040, 20, 16413, 'a_b'),
+        (16424, 21, 16787, 'a__b'),
+        (17176, 23, 17539, 'x__y'),
+        (19072, 28, 19595, 'nul_inside'),
+        (22840, 37, 23196, 'A__B'),
+        (30552, 56, 30917, '[invalid SYSTEMTIME 0 0 0 0 0 0 0 0]'),
+        (30944, 57, 31317, '[invalid SYSTEMTIME 2019 13 0 1 0 0 0 0]'),
+        (31344, 58, 31717, '[invalid SYSTEMTIME 2019 2 0 30 0 0 0 0]'),
+        (31744, 59, 32117, '[invalid SYSTEMTIME 2019 3 0 1 24 0 0 0]'),
+        (32144, 60, 32521, '[invalid SYSTEMTIME 2019 3 0 1 0 0 0 1000]'),
+    ],
+}
+for name in ['security', 'security_bad_string_cache']:
+    cases[name] = [(46664, 55, 48533, '>_</Data>')]
+
+
+def check(binary, directory):
+    for name, rows in cases.items():
+        path, = directory.rglob(name + '.evtx')
+        child = subprocess.run([binary, '--xml', '--account-json', path],
+                               capture_output=True, timeout=30)
+        assert child.returncode == 1
+        spans = [s for s in map(json.loads, child.stderr.splitlines()) if s['kind'] == 'partial']
+        lines = [line for line in child.stdout.splitlines() if line.startswith(b'<!-- partial -->')]
+        for (start, number, at, text), span, line in zip(rows, spans, lines, strict=True):
+            assert (int(span['start']), int(span['id']), int(span['at'])) == (start, number, at)
+            assert text.encode() in line, (path, number, line)
+            if number in (6, 46741):
+                assert b'1601-' not in line and b'<Computer>DESKTOP-' in line
+            if name == language:
+                assert b'<EventID>4000<' in line
+    print(sum(map(len, cases.values())), 'marked events with surviving data')
+
+
+if __name__ == '__main__':
+    check(sys.argv[1], Path(sys.argv[2]))

@@ -2,6 +2,10 @@ use crate::Read;
 use crate::cursor::Cursor;
 
 pub fn unicode(bytes: &[u8], at: usize) -> Read<String> {
+    utf16(bytes, at, false)
+}
+
+fn utf16(bytes: &[u8], at: usize, repair: bool) -> Read<String> {
     if bytes.len() % 2 != 0 {
         return Err((at, "odd UTF-16 byte count"));
     }
@@ -21,15 +25,22 @@ pub fn unicode(bytes: &[u8], at: usize) -> Read<String> {
         }
         if code == 0xfffe || code == 0xffff || (code < 32 && code != 9 && code != 10 && code != 13)
         {
-            return Err((at + i, "illegal XML character"));
+            if !repair {
+                return Err((at + i, "illegal XML character"));
+            }
+            code = 95;
         }
-        text.push(char::from_u32(code).ok_or((at + i, "unpaired surrogate"))?);
+        match char::from_u32(code) {
+            Some(ch) => text.push(ch),
+            None if repair => text.push('_'),
+            None => return Err((at + i, "unpaired surrogate")),
+        }
         i += 2;
     }
     Ok(text)
 }
 
-fn ansi(bytes: &[u8], at: usize) -> Read<String> {
+fn ansi(bytes: &[u8], at: usize, repair: bool) -> Read<String> {
     let high = [
         8364, 129, 8218, 402, 8222, 8230, 8224, 8225, 710, 8240, 352, 8249, 338, 141, 381, 143,
         144, 8216, 8217, 8220, 8221, 8226, 8211, 8212, 732, 8482, 353, 8250, 339, 157, 382, 376,
@@ -40,7 +51,11 @@ fn ansi(bytes: &[u8], at: usize) -> Read<String> {
             break;
         }
         if b < 32 && b != 9 && b != 10 && b != 13 {
-            return Err((at + i, "illegal ANSI control"));
+            if !repair {
+                return Err((at + i, "illegal ANSI control"));
+            }
+            text.push('_');
+            continue;
         }
         let code = if b >= 128 && b < 160 {
             high[b as usize - 128]
@@ -50,6 +65,25 @@ fn ansi(bytes: &[u8], at: usize) -> Read<String> {
         text.push(char::from_u32(code).ok_or((at + i, "bad ANSI byte"))?);
     }
     Ok(text)
+}
+
+// XML 1.0 Char excludes C0 controls, lone surrogates and FFFE/FFFF.
+// Keep the suffix of counted strings even when it follows an embedded NUL.
+pub fn recover(kind: u8, mut c: Cursor<'_>, fault: crate::Fault) -> Read<String> {
+    let at = c.pos;
+    match kind {
+        1 | 35 => utf16(c.take(c.left())?, at, true),
+        2 => ansi(c.take(c.left())?, at, true),
+        18 if c.left() == 16 => {
+            let mut words = String::from("[invalid SYSTEMTIME");
+            for _ in 0..8 {
+                words.push_str(&format!(" {}", c.short()?));
+            }
+            words.push(']');
+            Ok(words)
+        }
+        _ => Err(fault),
+    }
 }
 
 fn month_length(year: u64, month: u64) -> u64 {
@@ -157,7 +191,7 @@ pub fn scalar(kind: u8, mut c: Cursor<'_>) -> Read<String> {
     let text = match kind {
         0 => return Ok(String::new()),
         1 | 35 => unicode(c.take(size)?, start)?,
-        2 => ansi(c.take(size)?, start)?,
+        2 => ansi(c.take(size)?, start, false)?,
         3 => (c.byte()? as i8).to_string(),
         4 => c.byte()?.to_string(),
         5 => (c.short()? as i16).to_string(),

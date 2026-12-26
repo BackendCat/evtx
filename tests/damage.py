@@ -16,7 +16,7 @@ BLOCK = fx.chunk()
 LOG = fx.header() + BLOCK
 LAST = unpack_from('<I', BLOCK, 44)[0]
 FREE = unpack_from('<I', BLOCK, 48)[0]
-BAD = {'error', 'unreadable'}
+BAD = {'error', 'unreadable', 'partial'}
 
 
 def check(files, xml=False, descriptors=()):
@@ -37,17 +37,18 @@ def check(files, xml=False, descriptors=()):
         if 'start' in row:
             assert ends[path] == int(row['start']) < int(row['end']), row
             ends[path] = int(row['end'])
-            if row['kind'] == 'record':
-                records.append((path, row['start'], row['id']))
+            if row['kind'] in ('record', 'partial'):
+                records.append((path, row['start'], row['id'], row['kind'] == 'partial'))
     assert bool(child.returncode) == bool(bad), bad
     assert accounts.keys() == files.keys()
     assert all(ends[path] == size for path, size in files.items())
     lines = child.stdout.splitlines()
     assert len(lines) == len(records)
     if xml:
+        assert [line.startswith(b'<!-- partial -->') for line in lines] == [r[3] for r in records]
         return accounts, bad, [ET.fromstring(line) for line in lines]
     events = [json.loads(line) for line in lines]
-    assert records == [(r['file'], r['offset'], r['id']) for r in events]
+    assert records == [(r['file'], r['offset'], r['id'], r.get('partial', False)) for r in events]
     return accounts, bad, [r['tree'] for r in events]
 
 
@@ -82,13 +83,14 @@ def cases():
     damaged[4096+52] ^= 1
     one(damaged, 'chunk header CRC')
     one(damaged, 'record data CRC')
-    assert len(one(change(LAST-4, bytes(4)), 'size copy')) == 1
+    assert len(one(change(LAST-4, bytes(4)), 'size copy')) == 2
+    assert len(one(change(LAST-4, pack('<I', 47)), 'size copy')) == 1
     assert len(one(change(LAST+34, pack('<I', LAST+28)), 'template cycle')) == 1
     assert len(one(change(LAST+34, b'\xff'*4), 'template offset')) == 1
     assert len(one(change(fx.TEMPLATE, pack('<I',fx.TEMPLATE)), 'table cycle')) == 2
     assert len(one(change(fx.NAME, pack('<I',fx.NAME)), 'table cycle')) == 2
     assert len(one(change(fx.NAME+8, b'<\0'), 'XML name')) == 0
-    assert len(one(change(LAST+46, b'\0\xd8'), 'surrogate')) == 1
+    assert len(one(change(LAST+46, b'\0\xd8'), 'surrogate')) == 2
     assert len(one(change(FREE, b'*'), 'nonzero slack')) == 2
     for i, size in [(8,8), (16,8), (24,8), (32,8), (40,4), (44,4), (48,4),
                     (128,4), (384,4), (516,4), (520,8), (fx.NAME+6,2),
