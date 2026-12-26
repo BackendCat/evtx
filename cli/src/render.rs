@@ -95,7 +95,7 @@ pub fn record(
             out.extend_from_slice(b"\"source\":");
             string(out, origin);
             out.push(b',');
-            if matches!(origin, "covered" | "slack") {
+            if origin == "covered" {
                 out.extend_from_slice(b"\"hidden\":true,");
             }
         }

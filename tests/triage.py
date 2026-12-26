@@ -1,4 +1,5 @@
 """Hidden data, raw chunk boundaries and the per-file trust table."""
+from datetime import date
 import json
 import os
 from pathlib import Path
@@ -59,13 +60,28 @@ data = fx.header() + block
 assert len(events(data)) == 2
 first, second, stale, damaged = events(data, '--recover')
 assert '__hidden' not in first and '__hidden' not in second
-assert stale.get('__hidden') == damaged.get('__hidden') == 'true'
+assert '__hidden' not in stale and '__hidden' not in damaged
 assert stale['__source'] == damaged['__source'] == 'slack'
 assert '__partial' not in stale and damaged['__partial'] == 'true'
 a, b = events(data, '--recover', mode='--json')[2:]
-assert a['hidden'] is b['hidden'] is b['partial'] is True and 'partial' not in a
+assert b['partial'] is True and 'partial' not in a and 'hidden' not in a and 'hidden' not in b
 row = summary(data, '--recover')
-assert (row['events'], row['hidden'], row['partial'], row['gaps']) == ('4', '2', '1', '0')
+assert (row['events'], row['hidden'], row['slack'], row['partial'], row['gaps']) == ('4', '0', '2', '1', '0')
+assert summary(data)['slack'] == '2'
+# Old bytes that can't be read any more are usual in a healthy log. So is a
+# record inside another one there. Neither is damage, and nothing was hidden.
+outer = bytearray(fx.record(11, b'', 1, bytes(200)))
+outer[24:28] = b'torn'
+outer[60:60+len(whole)] = whole
+block = fx.chunk()
+block[FREE+3:FREE+3+len(outer)] = outer
+found = events(fx.header()+block, '--recover')
+assert [(r['__id'], r.get('__source'), r.get('__hidden')) for r in found] == [
+    ('1', None, None), ('2', None, None), ('9', 'slack', None)]
+lines, account = run('--recover', '--account-json', path)
+torn = [part for part in map(json.loads, account) if part['kind'] == 'unreadable']
+assert torn and all(part['source'] == 'slack' and 'damage' not in part for part in torn), torn
+assert 'No damage detected' in '\n'.join(run('--recover', path)[0])
 # Extra chunks are read even without --recover. This is normal on an open log.
 rows = events(fx.header()+fx.chunk()+fx.chunk(3))
 assert [r.get('__source') for r in rows] == [None, None, 'extra', 'extra']
@@ -101,6 +117,17 @@ row = summary(fx.header()+fx.checksums(block), status=1)
 assert row['gaps'] == row['back'] == '1' and row['resets'] == '0'
 assert row['first_utc'] == '1970-01-01 00:00:00.0000000'
 assert row['last_utc'] == '1969-12-31 23:59:59.9999999'
+assert (row['back_max'], row['back_at']) == ('0.0000001', '1970-01-01 00:00:00.0000000')
+assert (row['first_id'], row['last_id']) == ('1', '4')
+# Of two steps the larger one is told, also over a leap day.
+block = fx.chunk(3)
+for at, when in ((512, '2024-03-01'), (LAST, '2024-02-28')):
+    ticks = (date.fromisoformat(when) - date(1601, 1, 1)).days * 864000000000
+    pack_into('<Q', block, at+16, ticks)
+first = fx.chunk()
+pack_into('<Q', first, LAST+16, 116444735999999999)
+row = summary(fx.header(2) + fx.checksums(first) + fx.checksums(block))
+assert (row['back'], row['back_max'], row['back_at']) == ('2', '172800.0000000', '2024-03-01 00:00:00.0000000')
 header = fx.header(3)
 pack_into('<QQ', header, 8, 1, 0)
 pack_into('<I', header, 124, fx.crc32(header[:120]))
@@ -109,6 +136,7 @@ pack_into('<Q', newest, LAST+16, 116444736010000000)
 row = summary(header + fx.checksums(newest) + fx.chunk() + fx.chunk(3))
 assert row['gaps'] == row['back'] == row['resets'] == '0'
 assert row['last_utc'] == '1970-01-01 00:00:01.0000000'
+assert (row['first_id'], row['last_id'], row['back_max']) == ('1', '6', '-')
 for channel, number, provider, n in [('Security', '1102', 'Eventlog', '1'),
                                      ('System', '104', 'Eventlog', '1'),
                                      ('Security', '104', 'Eventlog', '0'),
@@ -144,10 +172,13 @@ for i in range(300):
 os.link(path, folder / 'two\tlines\n.evtx')
 (folder / 'empty.EVTX').touch()
 lines, errors = run('--summary', 'absent.evtx', folder, '--account-json', status=2)
-assert len(lines) == 304 and all(line.count('\t') == 14 for line in lines)
+assert len(lines) == 304 and all(line.count('\t') == 19 for line in lines)
 assert lines[1].startswith('2\t0\t') and lines[-2].startswith('1\t0\t')
 assert json.loads(lines[-1].split('\t')[-1]).endswith('two\tlines\n.evtx')
 assert all('kind' in json.loads(error) for error in errors)
+# Why a file was not read, or is damaged, stands beside the table.
+_, errors = run('--summary', 'absent.evtx', folder / 'empty.EVTX', status=2)
+assert b"    can't be opened" in errors and any(b'too short to be a log' in line for line in errors)
 for flags in [('--summary', '--flat'), ('--json', '--summary')]:
     assert not run(*flags, path, status=2)[0]
 print('recovery, provenance, raw scan, clear notices, circular order and 303 summary rows passed')

@@ -2,6 +2,9 @@
 //! Keep its endpoints until we know whether to join it after the other run.
 use crate::batch::Event;
 
+pub const COLUMNS: &str = "gaps\txml_gaps\tresets\tback\tback_max\tback_at\t1102\t104\tuntimed\t\
+                           first_id\tlast_id\tfirst_utc\tlast_utc\tclear_targets";
+
 #[derive(Default)]
 struct Point {
     id: Option<u64>,
@@ -23,11 +26,26 @@ pub struct Summary {
     resets: u64,
     xml_gaps: u64,
     back: u64,
+    /// The largest step back in units of 100 ns, and the time it started from.
+    largest: Option<(i64, String)>,
     untimed: u64,
     security: u64,
     system: u64,
     targets: Vec<String>,
     unknown: bool,
+}
+
+// Units of 100 ns since 1970 for a text that `batch::seconds` accepted. It
+// checks the shape alone, so a month 99 has to give a number too.
+fn ticks(time: &str) -> i64 {
+    let part = |from: usize, to: usize| time[from..to].parse::<i64>().unwrap_or(0);
+    let (year, month) = (part(0, 4), part(5, 7));
+    // Count years from March, so that the leap day comes last.
+    let (year, month) = if month > 2 { (year, month - 3) } else { (year - 1, month + 9) };
+    let days = 365 * year + year.div_euclid(4) - year.div_euclid(100) + year.div_euclid(400)
+        + (153 * month + 2) / 5 + part(8, 10) - 719469;
+    let seconds = ((days * 24 + part(11, 13)) * 60 + part(14, 16)) * 60 + part(17, 19);
+    seconds * 10_000_000 + part(20, 27)
 }
 
 impl Summary {
@@ -45,7 +63,13 @@ impl Summary {
             self.xml_gaps += (b > a.saturating_add(1)) as u64;
         }
         if let (Some(a), Some(b)) = (&last.time, &next.time) {
-            self.back += (b < a) as u64;
+            if b < a {
+                self.back += 1;
+                let step = (ticks(a) - ticks(b)).max(0);
+                if self.largest.as_ref().is_none_or(|(most, _)| step > *most) {
+                    self.largest = Some((step, a.clone()));
+                }
+            }
         }
     }
 
@@ -81,18 +105,33 @@ impl Summary {
         }
     }
 
-    pub fn columns(&mut self) -> String {
-        if let Some(newest) = self.newest.take() {
-            self.edge(&newest.first);
-            if self.run.first.time.is_none() {
-                self.run.first.time = newest.first.time;
-            }
-            if newest.last.time.is_some() {
-                self.run.last.time = newest.last.time;
-            }
+    // The oldest event comes first, also in a log that went round.
+    fn join(&mut self) {
+        let Some(newest) = self.newest.take() else { return };
+        if newest.first.id.is_none() {
+            return;
         }
-        let first = self.run.first.time.as_deref().unwrap_or("-");
-        let last = self.run.last.time.as_deref().unwrap_or("-");
+        if self.run.first.id.is_none() {
+            self.run = newest;
+            return;
+        }
+        self.edge(&newest.first);
+        if self.run.first.time.is_none() {
+            self.run.first.time = newest.first.time;
+        }
+        let time = newest.last.time.or(self.run.last.time.take());
+        self.run.last = Point { time, ..newest.last };
+    }
+
+    pub fn columns(&mut self) -> String {
+        self.join();
+        // The number that Windows shows. An export writes new ones into the headers.
+        let id = |point: &Point| point.original.or(point.id).map_or("-".to_string(), |n| n.to_string());
+        let time = |point: &Point| point.time.clone().unwrap_or("-".to_string());
+        let (step, from) = match &self.largest {
+            Some((step, from)) => (format!("{}.{:07}", step / 10_000_000, step % 10_000_000), from.as_str()),
+            None => ("-".to_string(), "-"),
+        };
         let mut targets = vec![b'['];
         for name in &self.targets {
             if targets.len() > 1 {
@@ -108,8 +147,23 @@ impl Summary {
         }
         targets.push(b']');
         crate::render::quiet(&mut targets, false);
-        format!("{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
-                self.gaps, self.resets, self.xml_gaps, self.back, self.security,
-                self.system, self.untimed, first, last, String::from_utf8_lossy(&targets))
+        let Run { first, last } = &self.run;
+        [
+            self.gaps.to_string(),
+            self.xml_gaps.to_string(),
+            self.resets.to_string(),
+            self.back.to_string(),
+            step,
+            from.to_string(),
+            self.security.to_string(),
+            self.system.to_string(),
+            self.untimed.to_string(),
+            id(first),
+            id(last),
+            time(first),
+            time(last),
+            String::from_utf8_lossy(&targets).to_string(),
+        ]
+        .join("\t")
     }
 }

@@ -76,7 +76,7 @@ FAULTS = [
      'framing::recovery(b, at, end, strict) != at',
      'framing::recovery(b, at, end, strict) < end && framing::recovery(b, at, end, strict) != at', CLI, 'removed.py'),
     ('hidden events use up the budget of the real ones', 'cli/src/batch.rs',
-     'usize::from(label == HIDDEN || label == STALE)', '0', CLI, 'hostile.py'),
+     'usize::from(inner || label == STALE)', '0', CLI, 'hostile.py'),
     ('a broken event may hide another', 'cli/src/batch.rs',
      'Err(_) => Some(start + 4),', 'Err(_) if label == HIDDEN => Some(start + 4),\n        Err(_) => None,', CLI, 'hostile.py'),
     ('the overview gives the last place as the first', 'cli/src/overview.rs',
@@ -99,7 +99,7 @@ FAULTS = [
     ('a raw signature split across reads is lost', 'cli/src/main.rs',
      'used - 51', 'used', CLI, 'triage.py'),
     ('the summary reverses time comparisons', 'cli/src/summary.rs',
-     'self.back += (b < a)', 'self.back += (b > a)', CLI, 'triage.py'),
+     'if b < a {', 'if b > a {', CLI, 'triage.py'),
     ('a clear on another channel is missed', 'cli/src/batch.rs',
      '(Some("System"), Some("104")) => 104', '(Some("System"), Some("104")) => 0', CLI, 'triage.py'),
 ]

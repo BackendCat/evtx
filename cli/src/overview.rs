@@ -17,7 +17,9 @@ struct Finding {
 pub struct Log {
     pub name: String,
     pub events: u64,
+    /// Whole records in unused space that were not asked for, and those that were.
     pub old: u64,
+    recovered: u64,
     marked: u64,
     hidden: u64,
     pub summary: crate::summary::Summary,
@@ -32,6 +34,7 @@ impl Log {
             name: name.to_string(),
             events: 0,
             old: 0,
+            recovered: 0,
             marked: 0,
             hidden: 0,
             summary: crate::summary::Summary::default(),
@@ -44,8 +47,10 @@ impl Log {
     pub fn event(&mut self, event: &crate::batch::Event) {
         self.events += 1;
         self.marked += event.fault.is_some() as u64;
-        if matches!(event.source, Some("slack" | "covered")) {
+        if event.source == Some("covered") {
             self.hidden += 1;
+        } else if event.source == Some("slack") {
+            self.recovered += 1;
         } else if event.summarize {
             self.summary.add(event);
         }
@@ -206,8 +211,8 @@ fn notes(text: &mut String, logs: &[Log], found: &Found) {
             let old: u64 = logs.iter().map(|log| log.old).sum();
             if old > 0 {
                 text.push_str(&format!(
-                    ".\n    {} in slack. Try --recover. Some may be copies",
-                    count(old, "candidate", "candidates")
+                    ".\n    {} there. This is usual. --recover reads what is whole",
+                    count(old, "old record is", "old records are")
                 ));
             }
         }
@@ -219,7 +224,7 @@ fn notes(text: &mut String, logs: &[Log], found: &Found) {
     folders(text, found);
 }
 
-pub fn folders(text: &mut String, found: &Found) {
+fn folders(text: &mut String, found: &Found) {
     if found.skipped > 0 {
         let files = count(found.skipped, "file was", "files were");
         text.push_str(&format!("  {} skipped: the name doesn't end in .evtx\n", files));
@@ -243,7 +248,8 @@ fn total(logs: &[Log]) -> String {
     );
     let spans = || logs.iter().filter_map(|log| log.span.as_ref());
     if let (Some(a), Some(b)) = (spans().map(|s| &s.0).min(), spans().map(|s| &s.1).max()) {
-        text.push_str(&format!(", from {} to {} UTC", a, b));
+        // The summary keeps fractions of a second. Nobody needs them here.
+        text.push_str(&format!(", from {} to {} UTC", &a[..19], &b[..19]));
     }
     text
 }
@@ -315,13 +321,15 @@ pub fn screen(logs: &[Log], found: &Found, given: &[String]) -> String {
         };
         text.push_str("\nThe events, one JSON object on each line:\n");
         text.push_str(&format!("  evtx --flat {}\n", source));
+        text.push_str("Missing numbers, clock steps and clear notices, one row for each file:\n");
+        text.push_str(&format!("  evtx --summary {}\n", source));
         text.push_str("What each byte is, on stderr. Look for DAMAGE:\n");
         text.push_str(&format!("  evtx --account {}\n", source));
     }
     text
 }
 
-/// The same after the events were written, on the other stream.
+/// The same beside the events or the table, on the other stream.
 pub fn digest(logs: &[Log], found: &Found) -> String {
     let mut text = total(logs);
     text.push('\n');
@@ -338,11 +346,11 @@ pub fn digest(logs: &[Log], found: &Found) -> String {
 }
 
 pub fn summary(logs: &mut [Log]) -> String {
-    let mut out = String::from("status\tevents\thidden\tpartial\tgaps\tresets\txml_gaps\tback\t1102\t104\tuntimed\tfirst_utc\tlast_utc\tclear_targets\tfile\n");
+    let mut out = format!("status\tevents\thidden\tslack\tpartial\t{}\tfile\n", crate::summary::COLUMNS);
     for log in logs {
         let status = if log.has(Level::Failure) { 2 } else { log.has(Level::Damage) as u8 };
-        out.push_str(&format!("{}\t{}\t{}\t{}\t{}\t{}\n",
-                              status, log.events, log.hidden, log.marked,
+        out.push_str(&format!("{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
+                              status, log.events, log.hidden, log.old + log.recovered, log.marked,
                               log.summary.columns(), path(&log.name)));
     }
     out

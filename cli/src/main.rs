@@ -26,8 +26,8 @@ const USAGE: &str = "usage: evtx [OPTION...] FILE|FOLDER...
 Reads Windows event logs (.evtx). In a folder it takes every .evtx file, also
 in folders below. Without an option it says what is there and what is damaged.
 
-  --summary        one tab-separated row per file with gaps, time reversals and clears
-  --recover        also decode records in slack (can include stale copies)
+  --summary        one tab-separated row per file: gaps, clock steps, clear notices
+  --recover        also decode old records in unused space
   --carve          scan for raw chunks without a file header (status at least 1)
   --flat           write the events as JSON fields, then a last line that counts them
   --jsonl, --json  write them as JSON trees that keep the order of everything
@@ -111,7 +111,7 @@ impl Dump {
                     "gap after torn frame"
                 })),
                 None,
-                None,
+                event.source.filter(|&source| source == "slack"),
             )?;
         }
         Ok(())
@@ -486,10 +486,10 @@ fn run() -> io::Result<u8> {
         }
     } else {
         let text = if dump.options.summary {
+            // The table has no room for a reason. As with the events, it goes to stderr.
             if dump.account.listing == Listing::Off {
-                let mut notes = String::new();
-                overview::folders(&mut notes, &found);
-                dump.account.say(notes.as_bytes())?;
+                let text = overview::digest(&dump.account.logs, &found);
+                dump.account.say(text.as_bytes())?;
             }
             overview::summary(&mut dump.account.logs)
         } else {

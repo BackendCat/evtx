@@ -190,7 +190,7 @@ pub fn record(
     flat.field("__written", &binxml::filetime(written), false)?;
     if let Some(origin) = source {
         flat.field("__source", origin, false)?;
-        if matches!(origin, "covered" | "slack") {
+        if origin == "covered" {
             flat.field("__hidden", "true", false)?;
         }
     }

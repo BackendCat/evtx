@@ -62,7 +62,7 @@ def read(binary, mode, path, recover=False):
         row = json.loads(line, object_pairs_hook=unique)
         prefix = '__' if mode == '--flat' else ''
         assert row.get(prefix+'source') == origin
-        assert (prefix+'hidden' in row) == (origin in ('covered', 'slack'))
+        assert (prefix+'hidden' in row) == (origin == 'covered')
         if mode == '--flat':
             assert '__end' not in row and ('__partial' in row) == partial
             assert (row['__file'], row['__offset'], row['__id']) == (path.name, at, number)

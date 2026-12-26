@@ -9,6 +9,8 @@ pub type Span = (usize, usize, u8);
 // A record inside the bytes that another one claims behind its own event.
 // The framer sees only the outer record, so this label is not one of its.
 const HIDDEN: u8 = 255;
+// The same in slack. Whatever is found there is old bytes, and hides nothing.
+const OLD: u8 = 252;
 use framing::STALE;
 
 #[derive(Clone, Copy)]
@@ -195,7 +197,7 @@ pub fn decode(
     let (start, end, label) = span;
     let source = match label {
         HIDDEN => Some("covered"),
-        STALE => Some("slack"),
+        STALE | OLD => Some("slack"),
         _ => options.source,
     };
     let mut event = Event {
@@ -213,8 +215,9 @@ pub fn decode(
         time: None,
         next: None,
     };
+    let inner = matches!(label, HIDDEN | OLD);
     let mut stop = end;
-    if label == HIDDEN {
+    if inner {
         stop = framing::recovery(b, start, end, false);
     } else if label == framing::SIZE_COPY {
         let limit = framing::torn(b, start, end);
@@ -229,11 +232,11 @@ pub fn decode(
 
     let id = wide(b, start + 8);
     event.id = Some(id);
-    let reader = &mut readers[usize::from(label == HIDDEN || label == STALE)];
+    let reader = &mut readers[usize::from(inner || label == STALE)];
     // The last hidden record can share the size copy of a longer
     // enclosing record. Any other mismatch needs a partial mark.
     let mut torn = label == framing::SIZE_COPY;
-    if label == HIDDEN {
+    if inner {
         let copy = crate::word(b, stop - 4) as usize;
         torn = copy != stop - start && !(stop == end && copy > stop - start
             && copy <= stop && framing::recovery(b, stop - copy, stop, true) == stop);
@@ -241,15 +244,15 @@ pub fn decode(
     let decoded = reader.read(start + 24, stop - 4, torn);
     // An event that can't be read doesn't say where it ends.
     let rest = match &decoded {
-        Ok(decoded) => decoded.rest.or((label == HIDDEN).then_some(stop)),
+        Ok(decoded) => decoded.rest.or(inner.then_some(stop)),
         Err(_) => Some(start + 4),
     };
     if let Some(next) = rest.and_then(|from| candidate(b, from, end, false)) {
-        event.next = Some((next, end, HIDDEN));
+        event.next = Some((next, end, if source == Some("slack") { OLD } else { HIDDEN }));
         event.span.1 = next;
         event.limit = next;
     }
-    if label == HIDDEN {
+    if inner {
         event.limit = event.limit.min(stop);
     }
     let decoded = match decoded {

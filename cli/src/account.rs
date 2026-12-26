@@ -114,12 +114,16 @@ impl Account {
         source: Option<&str>,
     ) -> io::Result<()> {
         let (start, end, code) = range;
+        // Windows reuses a block without clearing it, so torn records in its
+        // unused space are usual. No event of the log is lost by them.
+        let torn = source == Some("slack") && error.is_some();
         let (kind, fault, level) = if let Some(f) = error {
+            let lost = if torn { Level::Info } else { Level::Damage };
             match event {
                 Some(_) if source == Some("covered") => ("partial", Some(f), Level::Damage),
                 Some(true) => ("partial", Some(f), Level::Info),
-                Some(false) => ("partial", Some(f), Level::Damage),
-                None => ("unreadable", Some(f), Level::Damage),
+                Some(false) => ("partial", Some(f), lost),
+                None => ("unreadable", Some(f), lost),
             }
         } else if source == Some("covered") {
             ("record", Some((start, "event hidden behind another")), Level::Damage)
@@ -154,6 +158,7 @@ impl Account {
             } else {
                 to - from
             };
+            let why = if torn { "torn record in slack" } else { why };
             self.count(level, base + at as u64, lost, why);
         }
         if code == SLACK {
