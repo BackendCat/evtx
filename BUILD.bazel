@@ -1,7 +1,7 @@
 load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
 
 rattle_library(
-    name = "evtx",
+    name = "framing",
     visibility = ["//visibility:public"],
     deps = ["@rattle//library/std"],
 )
@@ -9,5 +9,11 @@ rattle_library(
 rattle_test(
     name = "evtx_test",
     size = "small",
-    crate = ":evtx",
+    crate = ":framing",
+)
+
+alias(
+    name = "evtx",
+    actual = ":framing",
+    visibility = ["//visibility:public"],
 )

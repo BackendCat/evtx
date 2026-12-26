@@ -1,11 +1,22 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Rattle.evtx.crate.given use feed-given, chunk-given, zero-given, suffix-given
-from Rattle.evtx.specs use feed as checksum, Covers, is_zero
+from Rattle.framing.crate.given use short_feed-given, table-given, feed-given, chunk-given, zero-given, suffix-given
+from Rattle.framing.specs use feed as checksum, Entries, Covers, is_zero
 from std.Path use ◌≡◌
 from Prim.Native.Nat use ◌<◌, ◌≤◌, ◌-◌
 from native.List use length
+
+abbrev pub short_feed {𝓁} : short_feed-given {𝓁, _}
+short_feed = record {
+  loop-byte = λ now. checksum now.crc now.byte-iterator ≡ checksum now.seed now.bytes.now;
+}
+
+abbrev pub table {𝓁} : table-given {𝓁, _}
+table = record {
+  loop-i = λ now. (now.i ≤ 256) × (length now.entries ≡ now.i) × Entries now.entries 0;
+  loop-i-measure = λ now. 256 - now.i;
+}
 
 abbrev pub feed {𝓁} : feed-given {𝓁, _}
 feed = record {

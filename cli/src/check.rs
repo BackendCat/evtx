@@ -96,7 +96,7 @@ impl Sequence {
         let index = (base - 4096) / 65536;
         let previous = self.previous.take();
         if b.len() < 512 || &b[..8] != b"ElfChnk\0" {
-            if index < self.count && b.len() == 65536 && spans[0].2 == evtx::ZERO {
+            if index < self.count && b.len() == 65536 && spans[0].2 == framing::ZERO {
                 a.note(file, base, "declared chunk is empty", true)?;
             }
             return Ok(());
@@ -162,7 +162,7 @@ impl Sequence {
                 continue;
             }
             last_start = start;
-            if label == evtx::CANDIDATE {
+            if label == framing::CANDIDATE {
                 let id = wide(b, start + 8);
                 if !mismatch && next.is_some() && next != Some(id) {
                     a.note(

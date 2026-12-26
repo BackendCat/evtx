@@ -1,4 +1,7 @@
-from Prim.Native.Nat use bit_and, bit_xor, ℕ, ◌<◌, ◌/◌
+from Prim.Native.Nat use bit_and, bit_xor, ℕ, suc, zero, ◌*◌, ◌+◌, ◌%◌, ◌<◌, ◌/◌
+from native.Bits use bit_and-two-pow-sub-one, bit_xor_step, bit_xor-div-two-pow, bit_xor_assoc, mul-two-pow-bit_xor, zero-bit_xor
+from native.List use length, get_elem?
+from std.Option use some
 from native.Bool use eqb
 from std.Bool use Bool, cond, false, true
 from std.List use List, [], ◌++◌, ◌∷◌
@@ -49,3 +52,65 @@ feed_next s x xs = refl
 abbrev pub is_zero : List ℕ → Bool
 is_zero [] = true
 is_zero (x ∷ xs) = cond (eqb x 0) (is_zero xs) false
+
+-- The low bit decides the feedback. An even xor contribution therefore
+-- passes through one step as its half, leaving the feedback unchanged.
+pass : (k a : ℕ) → turn (bit_xor (k * 2) a) ≡ bit_xor k (turn a)
+pass k a =
+  let bottom : bit_and (bit_xor (k * 2) a) 1 ≡ bit_and a 1 =
+        omega (bit_and-two-pow-sub-one 1 (bit_xor (k * 2) a),
+               bit_and-two-pow-sub-one 1 a, bit_xor_step (k * 2) a) in
+  let shifted : bit_xor (k * 2) a / 2 ≡ bit_xor k (a / 2) =
+        grind (bit_xor-div-two-pow 1 (k * 2) a) in
+  (elim (eqb (bit_and a 1) 0) as (λ b. eqb (bit_and a 1) 0 ≡ b →
+        turn (bit_xor (k * 2) a) ≡ bit_xor k (turn a)) [
+    | true ↦ λ h. grind
+    | false ↦ λ h. grind (bit_xor_assoc k (a / 2) 3988292384)
+  ]) refl
+
+abbrev eight : ℕ → ℕ
+eight a = turn (turn (turn (turn (turn (turn (turn (turn a)))))))
+
+passes : (k a : ℕ) → eight (bit_xor (k * 256) a) ≡ bit_xor k (eight a)
+passes k a =
+  let p1 = pass (k * 128) a in
+  let p2 = pass (k * 64) (turn a) in
+  let p3 = pass (k * 32) (turn (turn a)) in
+  let p4 = pass (k * 16) (turn (turn (turn a))) in
+  let b = turn (turn (turn (turn a))) in
+  let p5 = pass (k * 8) b in
+  let p6 = pass (k * 4) (turn b) in
+  let p7 = pass (k * 2) (turn (turn b)) in
+  let p8 = pass k (turn (turn (turn b))) in
+  grind
+
+pub lookup : (s b : ℕ) → octet s b ≡ bit_xor (bit_xor s b / 256) (octet 0 (bit_xor s b % 256))
+unfolding octet
+lookup s b =
+  let x = bit_xor s b in
+  let split : bit_xor (x / 256 * 256) (x % 256) ≡ x =
+    omega (mul-two-pow-bit_xor 8 (x / 256) (x % 256) omega) in
+  cc (split, passes (x / 256) (x % 256), zero-bit_xor (x % 256))
+
+abbrev pub Entries : List ℕ → ℕ → Type 0
+Entries [] k = Unit
+Entries (x ∷ xs) k = (x ≡ octet 0 k) × Entries xs (suc k)
+
+pub add_entry : (xs : List ℕ) (k : ℕ) → Entries xs k →
+    Entries (xs ++ [ octet 0 (k + length xs) ]) k
+add_entry [] k good = (grind, tt)
+add_entry (x ∷ xs) k good =
+  (good.0, grind (add_entry xs (suc k) good.1))
+
+pub entry : (xs : List ℕ) (k i : ℕ) → Entries xs k → i < length xs →
+    get_elem? xs i ≡ some (octet 0 (k + i))
+entry [] k i good bound = absurd omega
+entry (x ∷ xs) k zero good bound = grind
+entry (x ∷ xs) k (suc i) good bound = grind (entry xs (suc k) i good.1 omega)
+
+pub pushed : (xs : List ℕ) → Entries xs 0 → Entries (xs ++ [ octet 0 (length xs) ]) 0
+pushed xs good = grind (add_entry xs 0 good)
+
+pub found : (xs : List ℕ) (i : ℕ) → Entries xs 0 → i < length xs →
+    get_elem? xs i ≡ some (octet 0 i)
+found xs i good bound = grind (entry xs 0 i good bound)

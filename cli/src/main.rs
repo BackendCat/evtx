@@ -33,13 +33,13 @@ impl Dump {
         base: u64,
         b: &[u8],
     ) -> io::Result<()> {
-        let spans = evtx::chunk(b);
+        let spans = framing::chunk(b);
         sequence.chunk(&mut self.account, file, base, b, &spans)?;
         for span in spans {
             let (start, end, label) = span;
             let mut number = None;
             let mut failure = None;
-            if label == evtx::CANDIDATE {
+            if label == framing::CANDIDATE {
                 let id = wide(b, start + 8);
                 number = Some(id);
                 match binxml::decode(b, start + 24, end - 4) {
@@ -93,7 +93,7 @@ impl Dump {
             let block = &bytes[..used];
             if base == 0 {
                 sequence.header(&mut self.account, path, size, block)?;
-                for span in evtx::header(block) {
+                for span in framing::header(block) {
                     self.account.span(path, block, base, span, None, None)?;
                 }
             } else {

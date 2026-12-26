@@ -17,12 +17,47 @@ fn octet(seed: u32, byte: u8) -> u32
     turn(turn(turn(turn(b))))
 }
 
-pub fn feed(seed: u32, bytes: &[u8]) -> u32
+fn short_feed(seed: u32, bytes: &[u8]) -> u32
     ensures { result ≡ specs.feed seed bytes.now }
 {
     let mut crc = seed;
     for &byte in bytes {
         crc = octet(crc, byte);
+    }
+    crc
+}
+
+fn table() -> Vec<u32>
+    ensures { (length result ≡ 256) × specs.Entries result 0 }
+{
+    let mut entries = Vec::with_capacity(256);
+    let mut i: usize = 0;
+    while i < 256 {
+        entries.push(octet(0, i as u8));
+        i += 1;
+    }
+    entries
+}
+
+#[inline]
+fn update(entries: &[u32], seed: u32, byte: u8) -> u32
+    requires { (length entries.now ≡ 256) × specs.Entries entries.now 0 }
+    ensures { result ≡ specs.octet seed byte }
+{
+    let x = seed ^ byte as u32;
+    (x >> 8) ^ entries[(x % 256) as usize]
+}
+
+pub fn feed(seed: u32, bytes: &[u8]) -> u32
+    ensures { result ≡ specs.feed seed bytes.now }
+{
+    if bytes.len() < 1024 {
+        return short_feed(seed, bytes);
+    }
+    let entries = table();
+    let mut crc = seed;
+    for &byte in bytes {
+        crc = update(&entries, crc, byte);
     }
     crc
 }
@@ -229,4 +264,12 @@ fn cut_inside_header()
 {
     assert!(file_header(b"ElfFile\0") == SHORT_FILE);
     assert!(chunk(b"ElfChnk\0").len() == 1);
+}
+
+#[test]
+fn crc_bulk()
+    panics_only_if { ⊤ }
+{
+    let data = [0x5au8; 1024];
+    assert!(feed(0x12345678, &data) == short_feed(0x12345678, &data));
 }

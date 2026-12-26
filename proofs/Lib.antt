@@ -2,12 +2,12 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
 from Rattle.core.specs.Lemmas.Auto use auto
-from Rattle.evtx.specs use feed_empty, feed_next, extend
-from Rattle.evtx.specs use octet
-from Rattle.evtx.crate.needs use octet-returns-goal
+from Rattle.framing.specs use feed_empty, feed_next, extend, pushed, found, lookup
+from Rattle.framing.specs use octet
+from Rattle.framing.crate.needs use octet-returns-goal
 
 pub octet-returns {𝓁} : octet-returns-goal {𝓁}
 unfolding octet
 octet-returns known = cc
 
-pub ruleset default_tactic = (auto, feed_empty, feed_next, extend)
+pub ruleset default_tactic = (auto, feed_empty, feed_next, extend, pushed, found, lookup)
