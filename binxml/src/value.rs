@@ -1,5 +1,5 @@
-use crate::cursor::Cursor;
 use crate::Read;
+use crate::cursor::Cursor;
 
 pub fn unicode(bytes: &[u8], at: usize) -> Read<String> {
     if bytes.len() % 2 != 0 {
@@ -8,18 +8,19 @@ pub fn unicode(bytes: &[u8], at: usize) -> Read<String> {
     let mut text = String::with_capacity(bytes.len() / 2);
     let mut i = 0;
     while i < bytes.len() {
-        let mut code = u16::from_le_bytes([bytes[i], bytes[i+1]]) as u32;
+        let mut code = u16::from_le_bytes([bytes[i], bytes[i + 1]]) as u32;
         if code == 0 && i + 2 == bytes.len() {
             break;
         }
         if (0xd800..=0xdbff).contains(&code) && i + 4 <= bytes.len() {
-            let low = u16::from_le_bytes([bytes[i+2], bytes[i+3]]) as u32;
+            let low = u16::from_le_bytes([bytes[i + 2], bytes[i + 3]]) as u32;
             if (0xdc00..=0xdfff).contains(&low) {
                 code = 65536 + (code - 0xd800) * 1024 + low - 0xdc00;
                 i += 2;
             }
         }
-        if code == 0xfffe || code == 0xffff || (code < 32 && code != 9 && code != 10 && code != 13) {
+        if code == 0xfffe || code == 0xffff || (code < 32 && code != 9 && code != 10 && code != 13)
+        {
             return Err((at + i, "illegal XML character"));
         }
         text.push(char::from_u32(code).ok_or((at + i, "unpaired surrogate"))?);
@@ -29,8 +30,10 @@ pub fn unicode(bytes: &[u8], at: usize) -> Read<String> {
 }
 
 fn ansi(bytes: &[u8], at: usize) -> Read<String> {
-    let high = [8364,129,8218,402,8222,8230,8224,8225,710,8240,352,8249,338,141,381,143,
-                144,8216,8217,8220,8221,8226,8211,8212,732,8482,353,8250,339,157,382,376];
+    let high = [
+        8364, 129, 8218, 402, 8222, 8230, 8224, 8225, 710, 8240, 352, 8249, 338, 141, 381, 143,
+        144, 8216, 8217, 8220, 8221, 8226, 8211, 8212, 732, 8482, 353, 8250, 339, 157, 382, 376,
+    ];
     let mut text = String::new();
     for (i, &b) in bytes.iter().enumerate() {
         if b == 0 && i + 1 == bytes.len() {
@@ -39,7 +42,11 @@ fn ansi(bytes: &[u8], at: usize) -> Read<String> {
         if b < 32 && b != 9 && b != 10 && b != 13 {
             return Err((at + i, "illegal ANSI control"));
         }
-        let code = if b >= 128 && b < 160 { high[b as usize - 128] } else { b as u32 };
+        let code = if b >= 128 && b < 160 {
+            high[b as usize - 128]
+        } else {
+            b as u32
+        };
         text.push(char::from_u32(code).ok_or((at + i, "bad ANSI byte"))?);
     }
     Ok(text)
@@ -47,7 +54,13 @@ fn ansi(bytes: &[u8], at: usize) -> Read<String> {
 
 fn month_length(year: u64, month: u64) -> u64 {
     match month {
-        2 => if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) { 29 } else { 28 },
+        2 => {
+            if year % 4 == 0 && (year % 100 != 0 || year % 400 == 0) {
+                29
+            } else {
+                28
+            }
+        }
         4 | 6 | 9 | 11 => 30,
         _ => 31,
     }
@@ -73,8 +86,16 @@ pub fn filetime(ticks: u64) -> String {
         day -= month_length(year, month);
         month += 1;
     }
-    format!("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:07}Z", year, month, day + 1,
-            seconds / 3600 % 24, seconds / 60 % 60, seconds % 60, ticks % 10000000)
+    format!(
+        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:07}Z",
+        year,
+        month,
+        day + 1,
+        seconds / 3600 % 24,
+        seconds / 60 % 60,
+        seconds % 60,
+        ticks % 10000000
+    )
 }
 
 fn systemtime(c: &mut Cursor<'_>) -> Read<String> {
@@ -87,11 +108,22 @@ fn systemtime(c: &mut Cursor<'_>) -> Read<String> {
     let min = c.short()?;
     let s = c.short()?;
     let ms = c.short()?;
-    if y == 0 || m == 0 || m > 12 || d == 0 || d > month_length(y, m)
-        || h > 23 || min > 59 || s > 59 || ms > 999 {
+    if y == 0
+        || m == 0
+        || m > 12
+        || d == 0
+        || d > month_length(y, m)
+        || h > 23
+        || min > 59
+        || s > 59
+        || ms > 999
+    {
         return Err((at, "invalid SYSTEMTIME"));
     }
-    Ok(format!("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}0000Z", y, m, d, h, min, s, ms))
+    Ok(format!(
+        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}0000Z",
+        y, m, d, h, min, s, ms
+    ))
 }
 
 fn sid(c: &mut Cursor<'_>) -> Read<String> {
@@ -151,8 +183,10 @@ pub fn scalar(kind: u8, mut c: Cursor<'_>) -> Read<String> {
             let b = c.short()?;
             let d = c.short()?;
             let e = c.take(8)?;
-            format!("{{{:08x}-{:04x}-{:04x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}}}",
-                    a, b, d, e[0], e[1], e[2], e[3], e[4], e[5], e[6], e[7])
+            format!(
+                "{{{:08x}-{:04x}-{:04x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}}}",
+                a, b, d, e[0], e[1], e[2], e[3], e[4], e[5], e[6], e[7]
+            )
         }
         16 | 32 => match size {
             4 => format!("0x{:x}", c.word()?),
