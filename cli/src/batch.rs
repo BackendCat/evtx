@@ -151,9 +151,10 @@ fn details(root: &binxml::Element) -> (u16, Option<u64>) {
     if !provider.attributes.iter().any(|(k, v)| k == "Name" && v.eq_ignore_ascii_case("Microsoft-Windows-Eventlog")) {
         return (0, id);
     }
-    let clear = match (text(system, "Channel"), text(system, "EventID")) {
-        (Some("Security"), Some("1102")) => 1102,
-        (Some("System"), Some("104")) => 104,
+    let number = text(system, "EventID").and_then(|s| s.parse::<u16>().ok());
+    let clear = match (text(system, "Channel"), number) {
+        (Some("Security"), Some(1102)) => 1102,
+        (Some("System"), Some(104)) => 104,
         _ => 0,
     };
     (clear, id)

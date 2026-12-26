@@ -138,14 +138,16 @@ assert row['gaps'] == row['back'] == row['resets'] == '0'
 assert row['last_utc'] == '1970-01-01 00:00:01.0000000'
 assert (row['first_id'], row['last_id'], row['back_max']) == ('1', '6', '-')
 for channel, number, provider, n in [('Security', '1102', 'Eventlog', '1'),
+                                     ('Security', '01102', 'EventLog', '1'),
+                                     ('System', '00104', 'Eventlog', '1'),
                                      ('System', '104', 'Eventlog', '1'),
                                      ('Security', '104', 'Eventlog', '0'),
                                      ('System', '104', 'Other', '0')]:
     payload = [('System', [], [('Provider', [('Name', 'Microsoft-Windows-'+provider)], b''),
                                 ('Channel', [], literal(channel)), ('EventID', [], literal(number))])]
     row = summary(log(14, b'\0\xff', nodes(fx.NAME + 21, payload)))
-    assert row[number] == n, row
-    want = [] if n == '0' else ['Security' if number == '1102' else None]
+    assert row[str(int(number))] == n, row
+    want = [] if n == '0' else ['Security' if int(number) == 1102 else None]
     assert json.loads(row['clear_targets']) == want
 payload[0][2][0] = ('Provider', [('Name', 'Microsoft-Windows-Eventlog')], b'')
 target = 'Other\tLog\n'
