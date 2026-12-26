@@ -210,6 +210,7 @@ A log is a header of 4 KiB and then blocks of 64 KiB, which Windows calls chunks
 | `output limit` | An event of more than 8 MiB was left out. |
 | `expansion budget`, `expansion budget of the chunk` | Events that unpack to far more than real ones do were left out. |
 | `flat field limit`, `flat field path limit` | Flat output allows 1024 fields including metadata and 1024 bytes per path or key before adding a duplicate suffix. Try `--jsonl`. |
+| `flat key budget of the chunk` | Flat output spends at most 1 MiB on the keys of one 64 KiB block. The events after that were left out. Try `--jsonl`. |
 
 Any other reason on an event is a place where [its encoding](binxml.md) breaks a rule, and the event is left out. These include `attribute list size`,
 `bad ANSI byte`, `binary array without item lengths`, `dependency index`, `duplicate expanded attribute`, `duplicate or excess attribute`, `element size`,

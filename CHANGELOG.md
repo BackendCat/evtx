@@ -13,6 +13,8 @@
 - `--summary` writes one row per file: record gaps, clock steps, clear notices
   and the first and last number and time. See
   [what healthy and edited logs show](docs/triage.md).
+- Limit the keys of `--flat` to 1 MiB for each 64 KiB block. A log of 1 MB with long
+  field names could give 2 GB of output.
 - Check recovery bounds and slack partitions in the proved build.
 - Reduce memory for the overview, stop early on a closed pipe unless an
   account still needs the input and show progress on slow terminal reads.

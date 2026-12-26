@@ -20,12 +20,17 @@ enum Scope {
 const FIELDS: usize = 1024;
 const PATH: usize = 1024;
 
+/// Bytes of keys in the output of one chunk. A template states a long path once,
+/// and every record of the chunk can repeat it.
+pub const KEYS: usize = 1024 * 1024;
+
 struct Flat<'a> {
     out: &'a mut Vec<u8>,
     // Each key, and the number where the search for its next free suffix
     // goes on. From 2 each time, a log could make that search cubic.
     keys: BTreeMap<String, usize>,
     unnamed: usize,
+    left: &'a mut usize,
 }
 
 fn system_key(key: &str) -> bool {
@@ -69,7 +74,12 @@ impl Flat<'_> {
         if !self.keys.is_empty() {
             self.out.push(b',');
         }
+        let start = self.out.len();
         string(self.out, &name);
+        let Some(left) = self.left.checked_sub(self.out.len() - start) else {
+            return Err("flat key budget of the chunk");
+        };
+        *self.left = left;
         self.keys.insert(name, 2);
         self.out.push(b':');
         let number = if numeric {
@@ -177,12 +187,14 @@ pub fn record(
     tree: &Element,
     partial: bool,
     source: Option<&str>,
+    left: &mut usize,
 ) -> Status {
     out.push(b'{');
     let mut flat = Flat {
         out,
         keys: BTreeMap::new(),
         unnamed: 0,
+        left,
     };
     flat.field("__file", file, false)?;
     flat.field("__offset", &offset.to_string(), false)?;

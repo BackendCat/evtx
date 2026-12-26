@@ -89,6 +89,9 @@ pub fn explain(why: &str) -> &'static str {
         "flat field limit" | "flat field path limit" => {
             "an event exceeds the flat field limits. Try --jsonl"
         }
+        "flat key budget of the chunk" => {
+            "events whose field names grow beyond any real ones were left out. Try --jsonl"
+        }
 
         "cannot stat file" | "cannot open file" => "can't be opened",
         "cannot read folder" => "the folder can't be read",

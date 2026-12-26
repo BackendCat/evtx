@@ -90,6 +90,25 @@ def one_name():
     print(count, 'events with 1000 fields of one name in', round(min(took), 2), 's')
 
 
+def long_names():
+    """Events with 1000 fields of one long name. A log of 1 MB used to give 2 GB of keys."""
+    block, count = repeat(1, element(inline('n' * 250, INSIDE), ref()), b'a' * 1000)
+    head = fx.header()
+    pack_into('<Q', head, 24, count + 1)
+    pack_into('<I', head, 124, fx.crc32(head[:120]))
+    with open('long.evtx', 'wb') as output:
+        output.write(head + block)
+    child = subprocess.run([PROGRAM, '--flat', '--account-json', 'long.evtx'], capture_output=True, timeout=60)
+    assert child.returncode == 1 and len(child.stdout) < 2 << 20, (child.returncode, len(child.stdout))
+    events = [json.loads(line) for line in child.stdout.splitlines()[:-1]]
+    reasons = [row.get('reason') for row in map(json.loads, child.stderr.splitlines())]
+    left_out = reasons.count('flat key budget of the chunk')
+    over = reasons.count('expansion budget of the chunk')
+    assert len(events) >= 3 and all(len(event) > 1000 for event in events[1:]), len(events)
+    assert left_out > 0 and len(events) + left_out + over == count, (len(events), left_out, over, count)
+    print(count, 'events with 1000 long keys give', len(child.stdout), 'bytes')
+
+
 def tails():
     """Records behind the event of another: two in a row, one after a false head, and nothing but false heads."""
     def covered(inner, spoil=lambda block, last, end: None):
@@ -212,6 +231,7 @@ def many_faults():
 if __name__ == '__main__':
     small_output()
     one_name()
+    long_names()
     tails()
     head_in_template()
     greedy()

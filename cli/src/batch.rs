@@ -178,8 +178,14 @@ fn target(root: &binxml::Element, clear: u16) -> Option<String> {
 /// For the framed events of a block, and for the hidden ones. They have a budget
 /// of their own, or they could use up that of the real events behind them.
 /// A quarter is enough for a full block of each public log.
-pub fn readers(b: &[u8]) -> [binxml::Chunk<'_>; 2] {
-    [binxml::Chunk::new(b, 1), binxml::Chunk::new(b, 4)]
+/// The readers of one chunk, and what flat output of it may still spend on keys.
+pub struct Readers<'a> {
+    chunks: [binxml::Chunk<'a>; 2],
+    keys: usize,
+}
+
+pub fn readers(b: &[u8]) -> Readers<'_> {
+    Readers { chunks: [binxml::Chunk::new(b, 1), binxml::Chunk::new(b, 4)], keys: crate::flat::KEYS }
 }
 
 /// Reads the event of one span. Decode `next` of the result next, until
@@ -189,7 +195,7 @@ pub fn decode(
     file: &str,
     base: u64,
     b: &[u8],
-    readers: &mut [binxml::Chunk<'_>; 2],
+    readers: &mut Readers<'_>,
     span: Span,
     line: &mut Vec<u8>,
 ) -> Event {
@@ -232,7 +238,7 @@ pub fn decode(
 
     let id = wide(b, start + 8);
     event.id = Some(id);
-    let reader = &mut readers[usize::from(inner || label == STALE)];
+    let reader = &mut readers.chunks[usize::from(inner || label == STALE)];
     // The last hidden record can share the size copy of a longer
     // enclosing record. Any other mismatch needs a partial mark.
     let mut torn = label == framing::SIZE_COPY;
@@ -271,7 +277,7 @@ pub fn decode(
     let written = wide(b, start + 16);
     let partial = decoded.fault.is_some() || repair.is_some();
     let offset = base + start as u64;
-    match render::record(line, mode, file, offset, id, written, &decoded.root, partial, source) {
+    match render::record(line, mode, file, offset, id, written, &decoded.root, partial, source, &mut readers.keys) {
         Ok(()) => {
             // Escapes for the terminal can grow a line after rendering.
             render::quiet(line, xml);
