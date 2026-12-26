@@ -1,0 +1,66 @@
+name: release
+
+# Makes the files of a release. For a tag it signs where they come from and leaves a draft, and a person publishes that.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  build:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/proved.yml
+
+  # Jobs of their own, so that no code of the build or of its tests runs where these rights are.
+  attest:
+    needs: build
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+
+      - uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: "*.tar.gz"
+
+  draft:
+    needs: attest
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release
+
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          # The tag can have moved since this run began.
+          [ "$(gh api "repos/$GH_REPO/commits/$GITHUB_REF_NAME" --jq .sha)" = "$GITHUB_SHA" ]
+          cat > notes.md <<EOF
+          Read a copy of a Windows event log on x86-64 Linux. Run
+          \`evtx Logs\` for a summary and \`evtx --account Logs\` for the byte ranges.
+          Damage gives status 1. An argument or I/O error gives status 2.
+          A clean result cannot establish authenticity.
+
+          The archive contains the static executable, documentation and licenses.
+          Check the SHA-256 and verify the build with
+          \`gh attestation verify *.tar.gz --repo $GH_REPO\` in a clean directory.
+
+          [Examples and limits](https://github.com/$GH_REPO/blob/$GITHUB_SHA/README.md)
+          EOF
+          gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
+            --title "${GITHUB_REPOSITORY#*/} ${GITHUB_REF_NAME#v}" --notes-file notes.md ./*.tar.gz ./*.sha256

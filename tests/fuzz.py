@@ -74,7 +74,9 @@ def main(program, samples, rounds=2000, seed=1, reference=None):
             Path('failed.evtx').write_bytes(data)
             print('round', number, 'of seed', seed, 'is in failed.evtx', flush=True)
             raise
-    print(rounds, 'changed logs,', whole, 'without damage,', fewer, 'where evtx_dump has more events')
+    print(rounds, 'changed logs,', whole, 'without damage')
+    if reference:
+        print(fewer, 'where evtx_dump has more events')
 
 
 if __name__ == '__main__':
