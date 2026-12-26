@@ -78,10 +78,10 @@ repairs all checksums. A tool that does this well leaves no damage.
 | The same, and its bytes wiped | new everywhere | 1 | Only the status. The account names the place. |
 | Three events at the end of a block, or a whole block, removed | as they were | 1 | `gaps` 1, `xml_gaps` 1 |
 | | new in the headers | **0** | `xml_gaps` 1 |
-| | new everywhere | **0** | **Nothing** |
+| | new everywhere | **0** | Fewer events, lower `last_id` |
 | The first block removed | as they were, or new in the headers | **0** | `first_id` is 92 |
-| | new everywhere | **0** | **Nothing** |
-| The last three events or the last block removed | as they were | **0** | **Nothing**, but for a lower `last_id`. If the bytes were not wiped, [`--recover`](#recovery) finds the events. |
+| | new everywhere | **0** | Fewer events, lower `last_id` |
+| Last three events or last block removed | as they were | **0** | Fewer events, lower `last_id`. Try [recovery](#recovery) on unwiped bytes. |
 
 So a clean row can't clear a log. Compare `first_id`, `last_id` and `events`
 with an earlier copy, a backup or forwarded events of the same computer.
