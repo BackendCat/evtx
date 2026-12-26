@@ -111,6 +111,27 @@ fn metadata(bytes: &[u8], end: usize) -> u8
     CHUNK_HEADER
 }
 
+// A torn length need not hide every later record. Accept a suffix only
+// when both sizes and the signature agree back from the end of live data.
+fn suffix(bytes: &[u8], at: usize, end: usize) -> usize
+    requires { (at < end) × (end ≤ length bytes.now) }
+    ensures { (at < result) × (result ≤ end) }
+{
+    let mut last = end;
+    while last - at > 28 {
+        let size = word(bytes, last - 4) as usize;
+        if size < 28 || size >= last - at {
+            break;
+        }
+        let prev = last - size;
+        if word(bytes, prev) != 0x2a2a || word(bytes, prev + 4) as usize != size {
+            break;
+        }
+        last = prev;
+    }
+    last
+}
+
 fn frame(bytes: &[u8], at: usize, end: usize) -> (usize, u8)
     requires { (at < end) × (end ≤ length bytes.now) }
     ensures { (at < result.0) × (result.0 ≤ end) }
@@ -120,12 +141,12 @@ fn frame(bytes: &[u8], at: usize, end: usize) -> (usize, u8)
     }
     let size = word(bytes, at + 4) as usize;
     if size < 28 || size > end - at {
-        return (end, BAD_SIZE);
+        return (suffix(bytes, at, end), BAD_SIZE);
     }
 
     let next = at + size;
     if word(bytes, next - 4) as usize != size {
-        return (end, SIZE_COPY);
+        return (suffix(bytes, at, end), SIZE_COPY);
     }
     if word(bytes, at) != 0x2a2a {
         return (next, RECORD_MAGIC);
