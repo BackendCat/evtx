@@ -60,7 +60,7 @@ publish them as logs of normal use. Of 1884 files 546 have events.
 |---|---|
 | `back_max` of hours, at about the same `back_at` in many logs | The computer's clock was set. Setup does this once on a new Windows. System has it as event 1 of Kernel-General, Security as 4616. One log that has such a step alone needs a look. |
 | `back` with a `back_max` under a minute | A service reported late, or the clock was synchronized, also after sleep. |
-| `first_id` above 1 | The log was full, and new events replaced the oldest. Or it was cleared: in these Windows 11 and Azure sets the numbers went on after that, and System or Security names it with a 104 or 1102. With neither, the first events may have been removed. |
+| `first_id` above 1 | The log was full, and new events replaced the oldest. Or it was cleared: in these Windows 11 and Azure sets the numbers went on after that, and System or Security names it with a 104 or 1102. Removed first events look the same. |
 | `xml_gaps` without `gaps` | An export with a filter: it gives new header numbers, and the events keep theirs. 251 of 610 public samples, most of them of attacks, are so. In a file that is said to come straight from `winevt\Logs`, ask how it was made. |
 | `slack` | Windows reuses blocks without wiping them. |
 | "copied while the log was open" | A copy of a running Windows. |
