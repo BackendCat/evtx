@@ -2,7 +2,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.framing.crate.given use short_feed-given, table-given, feed-given, chunk-given, zero-given, suffix-given
-from Rattle.framing.specs use feed as checksum, Entries, Covers, is_zero
+from Rattle.framing.specs use feed as checksum, Entries, Checked, Covers, is_zero
 from std.Path use ◌≡◌
 from Prim.Native.Nat use ◌<◌, ◌≤◌, ◌-◌
 from native.List use length
@@ -25,7 +25,7 @@ feed = record {
 
 abbrev pub chunk {𝓁} : chunk-given {𝓁, _}
 chunk = record {
-  loop-at = λ now. (now.at ≤ length now.bytes.now) × Covers 0 now.at now.spans;
+  loop-at = λ now. (now.at ≤ length now.bytes.now) × Covers 0 now.at now.spans × Checked now.bytes.now now.spans;
   loop-at-measure = λ now. length now.bytes - now.at;
 }
 
