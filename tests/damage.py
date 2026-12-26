@@ -19,9 +19,9 @@ FREE = unpack_from('<I', BLOCK, 48)[0]
 BAD = {'error', 'unreadable'}
 
 
-def check(files, xml=False):
+def check(files, xml=False, descriptors=()):
     args = [PROGRAM, '--account-json', '--xml' if xml else '--jsonl', '--', *files]
-    child = subprocess.run(args, capture_output=True, timeout=30)
+    child = subprocess.run(args, capture_output=True, pass_fds=descriptors, timeout=30)
     assert child.returncode in (0, 1), (child.returncode, child.stderr[-300:])
     accounts = defaultdict(list)
     ends = Counter()
