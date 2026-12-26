@@ -1,7 +1,7 @@
 use binxml::{Element, Node};
 use quoting::escape;
 
-const LIMIT: usize = 8 * 1024 * 1024;
+pub const LIMIT: usize = 8 * 1024 * 1024;
 
 pub fn string(out: &mut Vec<u8>, text: &str) {
     out.push(34);
@@ -80,19 +80,28 @@ fn json(out: &mut Vec<u8>, item: &Element) -> bool {
     out.len() <= LIMIT
 }
 
+#[derive(Clone, Copy)]
+pub enum Format {
+    Xml,
+    Json,
+    Sigma,
+}
+
 pub fn record(
     out: &mut Vec<u8>,
-    markup: bool,
+    mode: Format,
     file: &str,
     offset: u64,
     id: u64,
     written: u64,
     tree: &Element,
-) -> bool {
+) -> Result<(), &'static str> {
     out.clear();
-    if markup {
+    if matches!(mode, Format::Sigma) {
+        crate::sigma::record(out, file, offset, id, written, tree)?;
+    } else if matches!(mode, Format::Xml) {
         if !xml(out, tree) {
-            return false;
+            return Err("output limit");
         }
     } else {
         out.extend_from_slice(b"{\"file\":");
@@ -107,10 +116,14 @@ pub fn record(
             .as_bytes(),
         );
         if !json(out, tree) {
-            return false;
+            return Err("output limit");
         }
         out.push(125);
     }
     out.push(10);
-    out.len() <= LIMIT
+    if out.len() <= LIMIT {
+        Ok(())
+    } else {
+        Err("output limit")
+    }
 }

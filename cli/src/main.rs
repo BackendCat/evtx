@@ -1,12 +1,14 @@
 mod account;
 mod check;
 mod render;
+mod sigma;
+use render::Format;
 
 use account::Account;
 use std::fs::{self, File};
 use std::io::{self, BufWriter, Read, Stdout, Write};
 
-const USAGE: &str = "usage: evtx [--xml|--jsonl] [--account-json] [--] FILE...\n";
+const USAGE: &str = "usage: evtx [--xml|--jsonl|--sigma] [--account-json] [--] FILE...\n";
 
 fn word(b: &[u8], i: usize) -> u32 {
     u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]])
@@ -19,7 +21,7 @@ fn wide(b: &[u8], i: usize) -> u64 {
 struct Dump {
     account: Account,
     output: BufWriter<Stdout>,
-    markup: bool,
+    mode: Format,
     line: Vec<u8>,
 }
 
@@ -42,18 +44,17 @@ impl Dump {
                 number = Some(id);
                 match binxml::decode(b, start + 24, end - 4) {
                     Ok(tree) => {
-                        if render::record(
+                        match render::record(
                             &mut self.line,
-                            self.markup,
+                            self.mode,
                             file,
                             base + start as u64,
                             id,
                             wide(b, start + 16),
                             &tree,
                         ) {
-                            self.output.write_all(&self.line)?;
-                        } else {
-                            failure = Some((start, "output limit"));
+                            Ok(()) => self.output.write_all(&self.line)?,
+                            Err(reason) => failure = Some((start, reason)),
                         }
                     }
                     Err(problem) => failure = Some(problem),
@@ -117,7 +118,7 @@ impl Dump {
 
 fn run() -> io::Result<bool> {
     let mut dump = Dump {
-        markup: false,
+        mode: Format::Json,
         line: Vec::new(),
         account: Account::new(),
         output: BufWriter::new(io::stdout()),
@@ -131,8 +132,9 @@ fn run() -> io::Result<bool> {
         };
         if options && path.starts_with('-') {
             match path {
-                "--xml" => dump.markup = true,
-                "--jsonl" => dump.markup = false,
+                "--xml" => dump.mode = Format::Xml,
+                "--jsonl" => dump.mode = Format::Json,
+                "--sigma" => dump.mode = Format::Sigma,
                 "--account-json" => dump.account.json = true,
                 "--" => options = false,
                 "--help" | "-h" => {
