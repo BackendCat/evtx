@@ -1,8 +1,13 @@
 mod account;
+mod batch;
 mod check;
 mod render;
 mod sigma;
+use batch::CHUNK;
 use render::Format;
+use std::collections::VecDeque;
+use std::sync::{Mutex, mpsc};
+use std::thread;
 
 use account::Account;
 use std::fs::{self, File};
@@ -35,56 +40,149 @@ impl Dump {
             .note(file, 0, "event output failure, stream incomplete", true)
     }
 
+    fn publish(&mut self, file: &str, base: u64, b: &[u8], event: batch::Event) -> io::Result<()> {
+        let (start, end, label) = event.span;
+        let partial = event.length != 0 && event.fault.is_some();
+        self.account.span(
+            file,
+            b,
+            base,
+            (start, event.limit, label),
+            event.id,
+            event.fault,
+            partial,
+        )?;
+        if event.limit < end {
+            self.account.span(
+                file,
+                b,
+                base,
+                (event.limit, end, label),
+                None,
+                Some((event.limit, "gap after torn frame")),
+                false,
+            )?;
+        }
+        Ok(())
+    }
+
     fn chunk(
         &mut self,
         sequence: &mut check::Sequence,
         file: &str,
         base: u64,
         b: &[u8],
+        batch: batch::Batch,
     ) -> io::Result<()> {
-        let spans = framing::chunk(b);
-        sequence.chunk(&mut self.account, file, base, b, &spans)?;
-        let mut chunk = binxml::Chunk::new(b);
-        for span in spans {
-            let (start, end, label) = span;
-            let limit = if label == framing::CANDIDATE {
-                end
-            } else if label == framing::SIZE_COPY && !matches!(self.mode, Format::Sigma) {
-                framing::torn(b, start, end)
-            } else {
-                start
-            };
-            if limit == start {
-                self.account.span(file, b, base, span, None, None, false)?;
-                continue;
-            }
-            let id = wide(b, start + 8);
-            let decoded = if matches!(self.mode, Format::Sigma) {
-                chunk.decode(start + 24, limit - 4).map(|tree| (tree, None))
-            } else {
-                chunk.read(start + 24, limit - 4, label == framing::SIZE_COPY)
-            };
-            let result = decoded.and_then(|(tree, fault)| {
-                render::record(
-                    &mut self.line, self.mode, file, base + start as u64,
-                    id, wide(b, start + 16), &tree, fault.is_some(),
-                ).map_err(|reason| (start, reason))?;
-                Ok(fault)
-            });
-            let (failure, partial) = match result {
-                Ok(fault) => {
-                    if !self.output_failed && self.output.write_all(&self.line).is_err() {
-                        self.output_error(file)?;
-                    }
-                    (fault, fault.is_some())
+        sequence.chunk(&mut self.account, file, base, b, &batch.spans)?;
+        if batch.events.is_empty() {
+            let mut chunk = binxml::Chunk::new(b);
+            for span in batch.spans {
+                let event =
+                    batch::decode(self.mode, file, base, b, &mut chunk, span, &mut self.line);
+                if !self.output_failed && self.output.write_all(&self.line[..event.length]).is_err()
+                {
+                    self.output_error(file)?;
                 }
-                Err(problem) => (Some(problem), false),
-            };
-            self.account.span(file, b, base, (start, limit, label), Some(id), failure, partial)?;
-            if limit < end {
-                self.account.span(file, b, base, (limit, end, label), None,
-                    Some((limit, "gap after torn frame")), false)?;
+                self.publish(file, base, b, event)?;
             }
+        } else {
+            let mut pos = 0;
+            for event in batch.events {
+                let end = pos + event.length;
+                if !self.output_failed && self.output.write_all(&batch.bytes[pos..end]).is_err() {
+                    self.output_error(file)?;
+                }
+                self.publish(file, base, b, event)?;
+                pos = end;
+            }
+        }
+        Ok(())
+    }
+
+    // A reply channel per chunk gives the writer a physical ordering
+    // independent of worker scheduling. Reuse the released input buffers.
+    fn read(
+        &mut self,
+        path: &str,
+        size: u64,
+        input: &mut File,
+        jobs: Option<mpsc::Sender<batch::Job>>,
+        window: usize,
+    ) -> io::Result<()> {
+        let mut pending: VecDeque<mpsc::Receiver<batch::Ready>> = VecDeque::new();
+        let mut sequence = check::Sequence::default();
+        let mut base = 0u64;
+        let mut bytes = vec![0u8; CHUNK];
+        while base < size {
+            let request = (size - base).min(if base == 0 { 4096 } else { CHUNK as u64 }) as usize;
+            let mut used = 0;
+            while used < request {
+                match input.read(&mut bytes[used..request]) {
+                    Ok(0) | Err(_) => break,
+                    Ok(n) => used += n,
+                }
+            }
+            if base == 0 {
+                let block = &bytes[..used];
+                sequence.header(&mut self.account, path, size, block)?;
+                for span in framing::header(block) {
+                    self.account
+                        .span(path, block, base, span, None, None, false)?;
+                }
+            } else if let Some(sender) = &jobs {
+                let (tx, rx) = mpsc::channel();
+                bytes.truncate(used);
+                if sender.send((base, bytes, tx)).is_err() {
+                    return self
+                        .account
+                        .note(path, base, "chunk worker unavailable", true);
+                }
+                pending.push_back(rx);
+                bytes = if pending.len() >= window {
+                    let Ok((at, block, ready)) = pending.pop_front().unwrap().recv() else {
+                        return self
+                            .account
+                            .note(path, base, "chunk worker disconnected", true);
+                    };
+                    self.chunk(&mut sequence, path, at, &block, ready)?;
+                    block
+                } else {
+                    vec![0u8; CHUNK]
+                };
+            } else {
+                let b = &bytes[..used];
+                let batch = batch::Batch {
+                    spans: framing::chunk(b),
+                    events: Vec::new(),
+                    bytes: Vec::new(),
+                };
+                self.chunk(&mut sequence, path, base, b, batch)?;
+            }
+            base += used as u64;
+            if used != request {
+                break;
+            }
+        }
+        drop(jobs);
+        for rx in pending {
+            let Ok((at, block, ready)) = rx.recv() else {
+                return self
+                    .account
+                    .note(path, base, "chunk worker disconnected", true);
+            };
+            self.chunk(&mut sequence, path, at, &block, ready)?;
+        }
+        if base < size {
+            return self.account.note(path, base, "incomplete read", true);
+        }
+        if !matches!(input.read(&mut bytes[..1]), Ok(0)) {
+            self.account.note(
+                path,
+                base,
+                "unexpected data or read error after file size",
+                true,
+            )?;
         }
         Ok(())
     }
@@ -102,41 +200,34 @@ impl Dump {
         if size == 0 {
             return self.account.note(path, 0, "missing file header", true);
         }
-        let mut sequence = check::Sequence::default();
-        let mut base = 0u64;
-        let mut bytes = vec![0u8; 65536];
-        while base < size {
-            let request = (size - base).min(if base == 0 { 4096 } else { 65536 }) as usize;
-            let mut used = 0;
-            while used < request {
-                match input.read(&mut bytes[used..request]) {
-                    Ok(0) | Err(_) => break,
-                    Ok(n) => used += n,
-                }
-            }
-            let block = &bytes[..used];
-            if base == 0 {
-                sequence.header(&mut self.account, path, size, block)?;
-                for span in framing::header(block) {
-                    self.account.span(path, block, base, span, None, None, false)?;
-                }
-            } else {
-                self.chunk(&mut sequence, path, base, block)?;
-            }
-            base += used as u64;
-            if used != request {
-                return self.account.note(path, base, "incomplete read", true);
-            }
+        let lanes = if size <= 4096 + 4 * CHUNK as u64 {
+            1
+        } else {
+            thread::available_parallelism()
+                .map(|n| n.get())
+                .unwrap_or(1)
+                .min(8)
+        };
+        if lanes == 1 {
+            return self.read(path, size, &mut input, None, 0);
         }
-        if !matches!(input.read(&mut bytes[..1]), Ok(0)) {
-            self.account.note(
-                path,
-                base,
-                "unexpected data or read error after file size",
-                true,
-            )?;
-        }
-        Ok(())
+        let mode = self.mode;
+        let (tx, rx) = mpsc::channel();
+        let jobs = Mutex::new(rx);
+        thread::scope(|scope| {
+            let mut workers = 0;
+            for _ in 0..lanes {
+                if thread::Builder::new()
+                    .spawn_scoped(scope, || batch::worker(mode, path, &jobs))
+                    .is_err()
+                {
+                    break;
+                }
+                workers += 1;
+            }
+            let sender = if workers == 0 { None } else { Some(tx) };
+            self.read(path, size, &mut input, sender, 3 * workers)
+        })
     }
 }
 
