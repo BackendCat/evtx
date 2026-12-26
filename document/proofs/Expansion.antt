@@ -1,0 +1,190 @@
+from native.Decide use dec_le
+from Prim.Native.Nat use ℕ, zero, suc, ◌+◌, ◌-◌, ◌*◌, ◌≤◌, ◌<◌
+from Rattle.document.specs use Bytes, Attributes, Forest, empty, text, tag, xml, attributes, opening, closing
+from Rattle.document.specs.Binding use Field, include, substitute
+from Rattle.quoting.specs use encoded, xml as escape
+from native.List use length, lengths, get_elem?
+from native.Bool use eqb, ltb
+from std.List use List, [], ◌++◌, ◌∷◌, append_assoc, append-nil
+from RattleGenerated.Prelude use ⊤
+from std.Bool use Bool, true, false, cond
+from std.Option use Option, none, some
+from std.Path use refl, ◌≡◌
+
+-- Logical storage counts each node, each attribute and each UTF-8 byte.
+abbrev pub pairs : Attributes → ℕ
+pairs [] = 0
+pairs (a ∷ rest) = 1 + length a.0 + length a.1 + pairs rest
+
+abbrev pub space : Forest → ℕ
+space empty = 0
+space (text s rest) = 1 + length s + space rest
+space (tag n a cs rest) = 1 + length n + pairs a + space cs + space rest
+
+escaped : (b : ℕ) → length (escape b) ≤ 6
+escaped b = grind
+
+quoted : (s : Bytes) → length (encoded true s) ≤ 6 * length s
+unfolding encoded
+quoted [] = omega
+quoted (b ∷ rest) = grind (lengths, escaped b, quoted rest)
+
+attribute_size : (a : Attributes) → length (attributes a) ≤ 6 * pairs a
+attribute_size [] = omega
+attribute_size (a ∷ rest) = grind (lengths, quoted a.1, attribute_size rest)
+
+pub xml_size : (f : Forest) → length (xml f) ≤ 6 * space f
+xml_size empty = omega
+xml_size (text s rest) = grind (lengths, quoted s, xml_size rest)
+xml_size (tag n a cs rest) = grind (lengths, attribute_size a, xml_size cs, xml_size rest)
+
+-- A nested BinXmlValue contributes siblings at the reference position.
+abbrev pub splice : Forest → Forest → Forest
+splice empty ys = ys
+splice (text s xs) ys = text s (splice xs ys)
+splice (tag n a cs xs) ys = tag n a cs (splice xs ys)
+
+pub xml_splice : (xs ys : Forest) → xml (splice xs ys) ≡ xml xs ++ xml ys
+xml_splice empty ys = refl
+xml_splice (text s xs) ys = grind (append_assoc, xml_splice xs ys)
+xml_splice (tag n a cs xs) ys = grind (append_assoc, xml_splice xs ys)
+
+pub space_splice : (xs ys : Forest) → space (splice xs ys) ≡ space xs + space ys
+space_splice empty ys = omega
+space_splice (text s xs) ys = omega (space_splice xs ys)
+space_splice (tag n a cs xs) ys = omega (space_splice xs ys)
+
+-- Resolved fragment graph, indexed by token position. Names and attribute
+-- lists are resolved by the front end for this instance and array item.
+-- A call changes the descriptor table. A nested value starts with none.
+pub data Token : Type 0 where
+  done : Token
+  literal : Bytes → ℕ → Token
+  branch : Bytes → Attributes → ℕ → ℕ → ℕ → Token
+  instance : List Field → ℕ → ℕ → Token
+  reference : ℕ → ℕ → ℕ → Token
+
+pub data Reason : Type 0 where
+  nesting : Reason
+  budget : Reason
+  index : Reason
+  dependency : Reason
+  scalar : Reason
+
+pub record Source : Type 0 where
+  pub token : List Field → ℕ → Token
+  pub format : Field → Option Bytes
+
+pub data Answer (gas : ℕ) : Type 0 where
+  fault : ℕ → Reason → Answer gas
+  tree : (f : Forest) (left : ℕ) → space f + left ≤ gas → Answer gas
+
+abbrev pub Reader : Type 0
+Reader = (gas : ℕ) → List Field → ℕ → Answer gas
+
+weaken : {a b : ℕ} → a ≤ b → Answer a → Answer b
+weaken h (fault at why) = fault at why
+weaken h (tree f left small) = tree f left omega
+
+prefix : {a b : ℕ} (s : Bytes) → 1 + length s + a ≤ b → Answer a → Answer b
+prefix s h (fault at why) = fault at why
+prefix s h (tree f left small) = tree (text s f) left omega
+
+merge : {a b : ℕ} (xs : Forest) → space xs + a ≤ b → Answer a → Answer b
+merge xs h (fault at why) = fault at why
+merge xs h (tree ys left small) = tree (splice xs ys) left (omega (space_splice xs ys))
+
+join : (read : Reader) (fields : List Field) (next gas : ℕ) → Answer gas → Answer gas
+join read fields next gas (fault at why) = fault at why
+join read fields next gas (tree xs left small) = merge xs small (read left fields next)
+
+wrap : {a b : ℕ} (n : Bytes) (attrs : Attributes) →
+  1 + length n + pairs attrs + a ≤ b → Answer a → Answer b
+wrap n attrs h (fault at why) = fault at why
+wrap n attrs h (tree cs left small) = tree (tag n attrs cs empty) left omega
+
+
+emit : (read : Reader) (fields : List Field) (at next gas : ℕ) → Bytes → Answer gas
+emit read fields at next gas s =
+  elim (dec_le (1 + length s) gas) [
+    | no _ ↦ fault at budget
+    | yes fits ↦ prefix {a = gas - (1 + length s)} s omega (read (gas - (1 + length s)) fields next)
+  ]
+
+enter : (read : Reader) (fields : List Field) (at child next gas : ℕ) →
+  Bytes → Attributes → Answer gas
+enter read fields at child next gas n attrs =
+  let cost = 1 + length n + pairs attrs in
+  elim (dec_le cost gas) [
+    | no _ ↦ fault at budget
+    | yes fits ↦ join read fields next gas
+        (wrap n attrs omega (read (gas - cost) fields child))
+  ]
+
+-- MS-EVEN6 2.2.12.1 and 2.2.12.3. Resolve the actual value before
+-- formatting. Type 33 splices a fragment and never becomes escaped text.
+step : Source → Reader → (gas : ℕ) → List Field → ℕ → Token → Answer gas
+step src read gas fields at done = tree empty gas omega
+step src read gas fields at (literal s next) = emit read fields at next gas s
+step src read gas fields at (branch n attrs dep child next) =
+  elim (include fields dep) [
+    | none ↦ fault at dependency
+    | some false ↦ read gas fields next
+    | some true ↦ enter read fields at child next gas n attrs
+  ]
+step src read gas fields at (instance args def next) =
+  join read fields next gas (read gas args def)
+step src read gas fields at (reference lo hi next) =
+  elim (substitute fields lo hi) [
+    | none ↦ fault at index
+    | some field ↦
+        cond (eqb field.0 0) (read gas fields next)
+        (cond (eqb field.0 33) (join read fields next gas (read gas [] field.1))
+          (elim (src.format field) [
+            | none ↦ fault field.1 scalar
+            | some s ↦ emit read fields at next gas s
+          ]))
+  ]
+
+-- The structural limit also bounds cyclic graphs. Each visit spends
+-- a unit and passes the remaining credit across returns and siblings.
+pub expand : Source → ℕ → Reader
+expand src zero gas fields at = fault at nesting
+expand src (suc fuel) zero fields at = fault at budget
+expand src (suc fuel) (suc gas) fields at =
+  weaken {a = gas} omega (step src (expand src fuel) gas fields at (src.token fields at))
+
+abbrev pub Bounded : {gas : ℕ} → Answer gas → Type 0
+Bounded (fault _ _) = ⊤
+Bounded {gas} (tree f left _) = (space f + left ≤ gas) × (length (xml f) + 6 * left ≤ 6 * gas)
+
+bound : (gas : ℕ) (answer : Answer gas) → Bounded answer
+bound gas (fault _ _) = tt
+bound gas (tree f left small) = (small, omega (xml_size f))
+
+pub expansion_bound : (src : Source) (fuel gas : ℕ) (fields : List Field) (at : ℕ) →
+  Bounded (expand src fuel gas fields at)
+expansion_bound src fuel gas fields at = bound gas (expand src fuel gas fields at)
+
+-- Two uses of a shared definition have different bindings.
+pub example : List Field → ℕ → Token
+example _ zero = instance [ (1, 65, 66) ] 3 1
+example _ (suc zero) = instance [ (1, 66, 67) ] 3 2
+example _ (suc (suc zero)) = done
+example _ (suc (suc (suc _))) = reference 0 0 2
+
+pub rendered : {gas : ℕ} → Answer gas → Option Bytes
+rendered (fault _ _) = none
+rendered (tree f _ _) = some (xml f)
+
+pub bindings :
+  rendered (expand (record { token = example; format = λ field. some [ field.1 ] }) 12 12 [] 0)
+    ≡ some [ 65, 66 ]
+unfolding rendered expand example step join emit merge prefix weaken encoded dec_le
+bindings = refl
+
+pub cycle :
+  expand (record { token = λ _ _. instance [] 42 0; format = λ _. none }) 4 3 [] 42
+    ≡ fault 42 budget
+unfolding expand step join weaken
+cycle = refl
