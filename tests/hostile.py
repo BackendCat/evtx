@@ -78,12 +78,16 @@ def one_name():
     pack_into('<I', head, 124, fx.crc32(head[:120]))
     with open('names.evtx', 'wb') as output:
         output.write(head + block)
-    start = time.monotonic()
-    child = subprocess.run([PROGRAM, '--flat', 'names.evtx'], capture_output=True, timeout=60)
+    took = []
+    for _ in range(3):
+        start = time.monotonic()
+        child = subprocess.run([PROGRAM, '--flat', 'names.evtx'], capture_output=True, timeout=60)
+        took.append(time.monotonic() - start)
     event = json.loads(child.stdout.splitlines()[1])
     assert child.returncode == 0 and 'a#1000' in event
-    assert time.monotonic() - start < 3
-    print(count, 'events with 1000 fields of one name in', round(time.monotonic() - start, 2), 's')
+    # It takes 0.02 s. The best of three, since another job can slow one down.
+    assert min(took) < 0.5, took
+    print(count, 'events with 1000 fields of one name in', round(min(took), 2), 's')
 
 
 def tails():
