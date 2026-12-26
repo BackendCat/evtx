@@ -54,4 +54,4 @@ candidate. An unreadable span has at and reason. Independent diagnostics
 have kind error or info, file, at and reason, without start or end.
 An event output failure invalidates stdout. The reader continues the
 account when stderr still works. A failed account stream can lose spans.
-Use a separate
+Use a separate source ID if a path refers to different acquisitions.
