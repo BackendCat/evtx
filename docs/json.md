@@ -91,7 +91,7 @@ from an incomplete stream.
 | Boolean | `true`, `false`. Some programs store other numbers, and then the number stands here. |
 | Bytes | Hex, capitals, as `01FE`. |
 | UTF-16 text | As it is, in any language, with zero characters inside. One zero at the end is dropped. |
-| ANSI text | Read as Windows-1252. With a byte over 127 the event is marked `unknown ANSI code page`: on a Russian or Chinese machine these letters come out wrong. Then try `evtx_dump --ansi-codec windows-1251`. |
+| ANSI text | Windows-1252. Bytes above 127 mark `unknown ANSI code page`. Match the source encoding. For GBK try `evtx_dump --ansi-codec gbk FILE`. |
 | Array | The element is repeated once for each item. |
 | Embedded XML | Elements, if the log has it as binary XML. Text, if it has it as text. |
 | Empty text | `""`. |
