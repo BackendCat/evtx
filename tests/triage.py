@@ -99,7 +99,7 @@ end, = unpack_from('<I', block, 48)
 for i in (516, end-4):
     pack_into('<I', block, i, end-512)
 outer, inner = events(fx.header()+fx.checksums(block), status=1)
-assert inner['__source'] == 'covered' and inner['__hidden'] == inner['__partial'] == 'true'
+assert inner['__source'] == 'covered' and inner.get('__hidden') == inner.get('__partial') == 'true'
 # Even good text needs the partial mark if neither size explains the trailer.
 block = fx.chunk()
 end = FREE + 4
