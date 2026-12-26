@@ -1,0 +1,54 @@
+from Prim.Native.Nat use ℕ, ◌+◌
+from RattleGenerated.Prelude use Err, Ok, Result
+from Rattle.document.specs.Binding use word
+from native.List use get_or, length
+from native.Bool use eqb, ltb
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+
+abbrev pub seen : List ℕ → ℕ → Bool
+seen [] p = false
+seen (x ∷ xs) p = cond (eqb p x) true (seen xs p)
+
+abbrev pub Window : Type 0
+Window = Result (ℕ × ℕ × ℕ) (ℕ × ℕ)
+
+-- EVTX adds a chunk pointer to TemplateInstance. An inline definition
+-- occupies the bytes before the table. A previous one must end before
+-- this call starts. Its low GUID word identifies the template.
+abbrev pub definition : List ℕ → ℕ → ℕ → ℕ → Window
+definition b start stop p =
+  let i = start + 10 in
+  let inline = eqb p i in
+  let limit = cond inline stop start in
+  let size = word b (p + 20) in
+  let end = p + 24 + size in
+  cond (ltb p 512) (Err (start + 6, 5))
+  (cond (ltb i p) (Err (start + 6, 5))
+  (cond (ltb limit (p + 4)) (Err (p, 1))
+  (cond (ltb limit (p + 8)) (Err (p + 4, 1))
+  (cond (eqb (word b (p + 4)) (word b (start + 2)))
+    (cond (ltb limit (p + 20)) (Err (p + 8, 1))
+    (cond (ltb limit (p + 24)) (Err (p + 20, 1))
+    (cond (eqb size 0) (Err (p + 20, 7))
+    (cond (ltb limit end) (Err (p + 20, 7))
+      (Ok (p, end, cond inline end i))))))
+    (Err (start + 2, 6))))))
+
+abbrev pub resolve : List ℕ → ℕ → ℕ → List ℕ → Window
+resolve b start stop active =
+  let p = word b (start + 6) in
+  let cycle = Err (start + 6, 4) in
+  cond (ltb 65536 (length b)) (Err (start, 1))
+  (cond (ltb (length b) stop) (Err (start, 1))
+  (cond (ltb stop (start + 1)) (Err (start, 1))
+  (cond (eqb (get_or b start 0) 12)
+    (cond (ltb stop (start + 2)) (Err (start + 1, 1))
+    (cond (eqb (get_or b (start + 1) 0) 1)
+      (cond (ltb stop (start + 6)) (Err (start + 2, 1))
+      (cond (ltb stop (start + 10)) (Err (start + 6, 1))
+      (cond (seen active p) cycle
+        (cond (ltb p start) (definition b start stop p)
+          (cond (ltb p (start + 10)) cycle (definition b start stop p))))))
+      (Err (start + 1, 3))))
+    (Err (start, 2)))))

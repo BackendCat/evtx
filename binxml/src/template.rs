@@ -8,12 +8,17 @@ pub struct Slot<'a> {
 }
 
 pub fn slots(stream: &mut Cursor<'_>) -> Read<Vec<document::Field>> {
-    let (mut fields, end) = document::bind(stream.chunk, stream.pos, stream.end)
-        .map_err(|(at, code)| (at, match code {
-            2 => "substitution count",
-            3 => "reserved descriptor byte",
-            _ => "truncated field",
-        }))?;
+    let (mut fields, end) =
+        document::bind(stream.chunk, stream.pos, stream.end).map_err(|(at, code)| {
+            (
+                at,
+                match code {
+                    2 => "substitution count",
+                    3 => "reserved descriptor byte",
+                    _ => "truncated field",
+                },
+            )
+        })?;
 
     for (i, (kind, start, stop)) in fields.iter_mut().enumerate() {
         let at = stream.pos + 6 + 4 * i;

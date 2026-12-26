@@ -185,3 +185,77 @@ pub fn charge(tokens: &mut usize, work: &mut usize, size: usize) -> bool
     *work -= size;
     true
 }
+
+#[total]
+fn seen(active: &[usize], offset: usize) -> bool
+    ensures { result ≡ specs.seen active.now offset }
+{
+    for &entry in active {
+        if entry == offset {
+            return true;
+        }
+    }
+    false
+}
+
+#[total]
+pub fn resolve(bytes: &[u8], start: usize, stop: usize, active: &[usize])
+    -> Result<(usize, usize, usize), (usize, u8)>
+    ensures { result ≡ specs.resolve bytes.now start stop active.now }
+    ensures progress {
+        (p end next : ℕ) → result ≡ Ok (p, end, next) →
+        (512 ≤ p) × (p + 24 < end) × (end ≤ stop) ×
+        (start + 10 ≤ next) × (next ≤ stop) × (specs.seen active.now p ≡ false)
+    }
+{
+    if bytes.len() > 65536 || stop > bytes.len() || start >= stop {
+        return Err((start, 1));
+    }
+    if bytes[start] != 12 {
+        return Err((start, 2));
+    }
+    if start + 2 > stop {
+        return Err((start + 1, 1));
+    }
+    if bytes[start + 1] != 1 {
+        return Err((start + 1, 3));
+    }
+    if start + 6 > stop {
+        return Err((start + 2, 1));
+    }
+    let id = word(bytes, start + 2);
+    let pointer = start + 6;
+    let i = start + 10;
+    if i > stop {
+        return Err((pointer, 1));
+    }
+    let p = word(bytes, pointer) as usize;
+    if seen(active, p) || (p >= start && p < i) {
+        return Err((pointer, 4));
+    }
+    if p < 512 || p > i {
+        return Err((pointer, 5));
+    }
+    let limit = if p == i { stop } else { start };
+    if p + 4 > limit {
+        return Err((p, 1));
+    }
+    if p + 8 > limit {
+        return Err((p + 4, 1));
+    }
+    if word(bytes, p + 4) != id {
+        return Err((start + 2, 6));
+    }
+    if p + 20 > limit {
+        return Err((p + 8, 1));
+    }
+    if p + 24 > limit {
+        return Err((p + 20, 1));
+    }
+    let size = word(bytes, p + 20) as usize;
+    let end = p + 24 + size;
+    if size == 0 || end > limit {
+        return Err((p + 20, 7));
+    }
+    Ok((p, end, if p == i { end } else { i }))
+}

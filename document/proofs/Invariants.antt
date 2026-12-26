@@ -12,6 +12,8 @@ from Prim.Native.Nat use ◌+◌, ◌*◌
 from Rattle.document.crate.given use bind-given
 from Rattle.document.specs.Binding use bind as table, walk
 from native.List use length
+from Rattle.document.crate.given use seen-given
+from Rattle.document.specs.Template use seen as contains
 
 abbrev pub attributes {𝓁} : attributes-given {𝓁, _}
 attributes = record {
@@ -37,4 +39,10 @@ bind = record {
     (now.stop ≤ length now.bytes.now) × (length now.bytes.now ≤ 65536) ×
     (walk now.bytes.now now.stop now.i now.pos now.left now.fields ≡ table now.bytes.now now.args.start now.stop);
   loop-left-measure = λ now. now.left;
+}
+
+
+abbrev pub seen {𝓁} : seen-given {𝓁, _}
+seen = record {
+  loop-entry = λ now. contains now.entry-iterator now.offset ≡ contains now.args.active.now now.offset;
 }

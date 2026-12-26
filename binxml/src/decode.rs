@@ -38,7 +38,11 @@ impl<'a> Chunk<'a> {
         }
         let mut decoder = Decoder {
             cut,
-            fault: if torn { Some((end, "record size copy")) } else { None },
+            fault: if torn {
+                Some((end, "record size copy"))
+            } else {
+                None
+            },
             names: &mut self.names,
             active: Vec::new(),
             scope: crate::names::Scope::new(),
@@ -163,35 +167,23 @@ impl Decoder<'_> {
 
     fn instance(&mut self, c: &mut Cursor<'_>, out: &mut Vec<Node>, depth: usize) -> Read<()> {
         let start = c.pos - 1;
-        if c.byte()? != 1 {
-            return Err((start + 1, "template instance version"));
-        }
-        let id = c.word()?;
-        let pointer = c.pos;
-        let offset = c.word()? as usize;
-        if self.active.contains(&offset) || (offset >= start && offset < c.pos) {
-            return Err((pointer, "template cycle"));
-        }
-        if offset < 512 || offset > c.pos {
-            return Err((pointer, "template offset"));
-        }
-
-        let inline = offset == c.pos;
-        let mut def = Cursor::new(c.chunk, offset, if inline { c.end } else { start })?;
-        def.take(4)?;
-        if def.word()? != id {
-            return Err((start + 2, "template ID mismatch"));
-        }
-        def.take(12)?;
-        let size = def.word()? as usize;
-        if size > def.left() || size == 0 {
-            return Err((def.pos - 4, "template size"));
-        }
-        def.end = def.pos + size;
-        if inline {
-            c.pos = def.end;
-        }
-        let table_start = c.pos;
+        let (offset, end, table_start) = document::resolve(c.chunk, start, c.end, &self.active)
+            .map_err(|(at, code)| {
+                (
+                    at,
+                    match code {
+                        2 => "expected template instance",
+                        3 => "template instance version",
+                        4 => "template cycle",
+                        5 => "template offset",
+                        6 => "template ID mismatch",
+                        7 => "template size",
+                        _ => "truncated field",
+                    },
+                )
+            })?;
+        let def = Cursor::new(c.chunk, offset + 24, end)?;
+        c.pos = table_start;
         let mut fields = slots(c)?;
         if c.pos > self.cut {
             // An erased type byte cannot establish NULL. Keep the
