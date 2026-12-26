@@ -1,5 +1,6 @@
 use crate::render::{LIMIT, string};
 use binxml::{Element, Node};
+use std::collections::BTreeMap;
 
 type Status = Result<(), &'static str>;
 
@@ -16,7 +17,9 @@ enum Scope {
 
 struct Flat<'a> {
     out: &'a mut Vec<u8>,
-    keys: Vec<String>,
+    // Each key, and the number where the search for its next free suffix
+    // goes on. From 2 each time, a log could make that search cubic.
+    keys: BTreeMap<String, usize>,
     unnamed: usize,
 }
 
@@ -49,19 +52,20 @@ impl Flat<'_> {
         if self.keys.len() >= 1024 || key.len() > 4096 {
             return Err("flat field limit");
         }
-        let mut key = key.to_string();
-        if self.keys.contains(&key) {
-            let mut n = 2;
-            while self.keys.contains(&format!("{}#{}", key, n)) {
+        let mut name = key.to_string();
+        if let Some(&next) = self.keys.get(key) {
+            let mut n = next;
+            while self.keys.contains_key(&format!("{}#{}", key, n)) {
                 n += 1;
             }
-            key = format!("{}#{}", key, n);
+            name = format!("{}#{}", key, n);
+            self.keys.insert(key.to_string(), n + 1);
         }
         if !self.keys.is_empty() {
             self.out.push(b',');
         }
-        string(self.out, &key);
-        self.keys.push(key);
+        string(self.out, &name);
+        self.keys.insert(name, 2);
         self.out.push(b':');
         let number = if numeric {
             value.parse::<u16>().ok()
@@ -171,7 +175,7 @@ pub fn record(
     out.push(b'{');
     let mut flat = Flat {
         out,
-        keys: Vec::new(),
+        keys: BTreeMap::new(),
         unnamed: 0,
     };
     flat.field("__file", file, false)?;

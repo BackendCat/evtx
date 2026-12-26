@@ -13,19 +13,15 @@ import fixture as fx
 from values import element, inline, ref
 
 
-def bomb(first=1):
-    """A chunk of small records. Each repeats 20000 bytes of the one template 90 times."""
+def repeat(first, content, value):
+    """A chunk full of small records that share one template with this content."""
     name = inline('Event', fx.NAME - 4)
-    at = fx.NAME + len(name) - 4 + 1 + 7
-    child = inline('Value', at)
-    text = 'x' * 10000
-    many = element(child, ref() + pack('<BBH', 5, 1, len(text)) + text.encode('utf-16le'))
-    body = fx.FRAGMENT + element(name, many) + b'\0'
+    body = fx.FRAGMENT + element(name, content) + b'\0'
     definition = pack('<II12xI', 0, 1, len(body)) + body
     records = [fx.record(first, definition, 132, b'a')]
     size = 512 + len(records[0])
     while True:
-        item = fx.record(first + len(records), b'', 132, b'a' * 90)
+        item = fx.record(first + len(records), b'', 132, value)
         if size + len(item) > 65536:
             break
         records.append(item)
@@ -36,6 +32,17 @@ def bomb(first=1):
               128, size - len(records[-1]), size)
     block[512:size] = b''.join(records)
     return fx.checksums(block), len(records)
+
+
+# Where the content of the outer element begins, behind its own name.
+INSIDE = fx.NAME + len(inline('Event', 0)) - 4 + 1 + 7
+
+
+def bomb(first=1):
+    """Each record repeats 20000 bytes of the one template 90 times."""
+    text = 'x' * 10000
+    many = element(inline('Value', INSIDE), ref() + pack('<BBH', 5, 1, len(text)) + text.encode('utf-16le'))
+    return repeat(first, many, b'a' * 90)
 
 
 def small_output():
@@ -61,6 +68,22 @@ def small_output():
         assert size < 100 * len(data) and status == 1
         assert account.read().count(b'expansion budget of the chunk') > 1000
     print(len(data), 'bytes in,', size, 'out,', round(time.monotonic() - start, 2), 's')
+
+
+def one_name():
+    """Events with 1000 fields of one name. The search for a free suffix took 13 s for each chunk."""
+    block, count = repeat(1, element(inline('a', INSIDE), ref()), b'a' * 1000)
+    head = fx.header()
+    pack_into('<Q', head, 24, count + 1)
+    pack_into('<I', head, 124, fx.crc32(head[:120]))
+    with open('names.evtx', 'wb') as output:
+        output.write(head + block)
+    start = time.monotonic()
+    child = subprocess.run([PROGRAM, '--flat', 'names.evtx'], capture_output=True, timeout=60)
+    event = json.loads(child.stdout.splitlines()[1])
+    assert child.returncode == 0 and 'a#1000' in event
+    assert time.monotonic() - start < 3
+    print(count, 'events with 1000 fields of one name in', round(time.monotonic() - start, 2), 's')
 
 
 def four_gigabytes():
@@ -103,5 +126,6 @@ def many_faults():
 
 if __name__ == '__main__':
     small_output()
+    one_name()
     four_gigabytes()
     many_faults()
