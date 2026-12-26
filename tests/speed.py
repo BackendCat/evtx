@@ -1,4 +1,4 @@
-"""Serial, warm-cache median. Run in a private working directory."""
+"""Run commands in sequence. Report warm-cache medians. Run in a private working directory."""
 
 from pathlib import Path
 import statistics
@@ -14,9 +14,9 @@ for at in [0, *range(4096, len(raw), 65536)]:
 nocrc = 'declared-no-crc.evtx'
 Path(nocrc).write_bytes(raw)
 
-# The same framing and number of account spans, with a bad first token.
+# The same framing and number of account spans, with a bad opening token.
 # This measures a short rejection path, not normal decoding.
-early = 'invalid-first-token.evtx'
+early = 'invalid-opening-token.evtx'
 for base in range(4096, len(raw), 65536):
     end = base + unpack_from('<I', raw, base + 48)[0]
     at = base + 512
@@ -29,6 +29,7 @@ Path(early).write_bytes(raw)
 
 commands = {
     'reference XML': [reference, '-t', '1', '--no-indent', sample],
+    'reference XML 8 threads': [reference, '-t', '8', '--no-indent', sample],
     'reference XML with CRC': [reference, '-t', '1', '--validate-checksums', '--no-indent', sample],
     'local XML': [local, '--xml', sample],
     'local XML without CRC': [local, '--xml', nocrc],
