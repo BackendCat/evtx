@@ -23,7 +23,7 @@ def element(name, text, attr=b''):
 
 
 def inline(label, offset):
-    return pack('<IIHH', offset + 4, 0, 0, len(label)) + wide(label + '\0')
+    return pack('<IIHH', offset + 4, 0, fx.hash_name(label), len(label)) + wide(label + '\0')
 
 
 def log(kind, value, content=None, attribute=False):
@@ -81,6 +81,7 @@ def values():
 
 
 def limits():
+    one(change(fx.NAME+8, b'F'), 'XML name hash')
     one(change(LAST+30, pack('<I', 9)), 'template ID mismatch')
     one(change(fx.TEMPLATE+29, pack('<H', 1)), 'dependency index')
     one(change(LAST+50, b'\x0f'), 'truncated field')

@@ -18,11 +18,16 @@ def header(chunks=1):
     return block
 
 
-def definition():
-    label = 'Event'
+def hash_name(label):
     name_hash = 0
     for c in label:
         name_hash = (name_hash * 65599 + ord(c)) % 65536
+    return name_hash
+
+
+def definition():
+    label = 'Event'
+    name_hash = hash_name(label)
     link = pack('<IHH', 0, name_hash, len(label)) + (label + '\0').encode('utf-16le')
     content = pack('<I', NAME) + link + b'\x02\x0d\x00\x00\x01\x04'
     body = FRAGMENT + pack('<BHI', 1, 65535, len(content)) + content + b'\0'

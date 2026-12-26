@@ -4,6 +4,7 @@ use std::io;
 // Heads and links are untrusted. A visited bit is shared by all chains
 // so a pair of buckets cannot keep asking to walk the same list.
 fn tables(b: &[u8], end: usize) -> Result<(), binxml::Fault> {
+    let mut name_bytes = 0;
     let mut seen = vec![0u8; 8192];
     for head in (128..512).step_by(4) {
         let mut link = head;
@@ -25,6 +26,17 @@ fn tables(b: &[u8], end: usize) -> Result<(), binxml::Fault> {
                 let stop = at + 8 + 2 * chars;
                 if chars == 0 || stop + 2 > end || b[stop] != 0 || b[stop + 1] != 0 {
                     return Err((at + 6, "invalid name in table"));
+                }
+                name_bytes += 2 * chars + 10;
+                if name_bytes > end - 512 {
+                    return Err((at, "overlapping name entries"));
+                }
+                let hash = binxml::name_hash(&b[at + 8..stop]);
+                if hash != u16::from_le_bytes([b[at + 4], b[at + 5]]) {
+                    return Err((at + 4, "XML name hash in table"));
+                }
+                if hash as usize % 64 != (head - 128) / 4 {
+                    return Err((head, "wrong name bucket"));
                 }
             } else {
                 if at + 24 > end {

@@ -265,7 +265,8 @@ impl Decoder<'_> {
         }
         let inline = offset == c.pos;
         let mut name = Cursor::new(c.chunk, offset, if inline { c.end } else { pointer })?;
-        name.take(6)?;
+        name.take(4)?;
+        let hash = name.short()?;
         let n = name.short()? as usize * 2;
         self.charge(offset, n)?;
         let raw = name.take(n)?;
@@ -284,6 +285,9 @@ impl Decoder<'_> {
         let text = value::unicode(raw, offset + 8)?;
         if !crate::names::valid(&text) {
             return Err((offset, "invalid XML name"));
+        }
+        if hash != crate::name_hash(raw) {
+            return Err((offset + 4, "XML name hash"));
         }
         if n <= 256 {
             self.names[bucket] = Some((offset, text.clone()));

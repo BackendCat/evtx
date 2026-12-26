@@ -1,5 +1,6 @@
 mod decode;
 mod names;
+pub use names::name_hash;
 mod template;
 pub use decode::Chunk;
 pub use value::filetime;

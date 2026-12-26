@@ -1,5 +1,17 @@
 use crate::Read;
 
+// MS-EVEN6 section 2.2.12, NameHash. The low word of 65599 is 63.
+pub fn name_hash(raw: &[u8]) -> u16 {
+    let mut hash = 0u32;
+    let mut at = 0;
+    while at + 1 < raw.len() {
+        let unit = u16::from_le_bytes([raw[at], raw[at + 1]]);
+        hash = (hash * 63 + unit as u32) & 65535;
+        at += 2;
+    }
+    hash as u16
+}
+
 // XML 1.0 Fifth Edition, productions 4 and 4a. Qualified names have
 // at most one colon and the parts must start independently.
 fn part(text: &str) -> bool {
