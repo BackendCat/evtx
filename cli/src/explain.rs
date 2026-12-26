@@ -14,7 +14,6 @@ pub fn explain(why: &str) -> &'static str {
         "raw chunk scan" => "raw scan without a file header. Chunks may belong to different logs",
         "outside chunk" => "bytes outside recognized chunks",
         "event in slack" => "old records in unused space. This is usual. They can be copies, or of another log",
-        "torn record in slack" => "old records in unused space, partly overwritten. This is usual",
         "nonzero slack" => "old bytes behind the last event of a block",
         "file declares no CRC" | "chunk declares no CRC" => {
             "no checksums: nobody can tell whether bytes were changed"
@@ -69,6 +68,9 @@ pub fn explain(why: &str) -> &'static str {
         }
         "records after the last one are gone" => {
             "the header has counted more events than there are: the newest ones are missing"
+        }
+        "records after a closed header" => {
+            "there are events after the last one that the header counts, though it says that the log was closed"
         }
         "bytes after end token" => {
             "an event is followed by hidden bytes. Tools that delete events leave this"

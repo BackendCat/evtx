@@ -65,7 +65,8 @@ pub struct Sequence {
     next_id: u64,
     previous: Option<u64>,
     initial: Option<u64>,
-    newest: Option<u64>,
+    /// First and last ID of the block with the highest IDs.
+    newest: Option<(u64, u64)>,
     beyond: bool,
     seams: usize,
     dirty: bool,
@@ -201,7 +202,9 @@ impl Sequence {
             a.note(file, base + 16, "broken circular sequence", Damage)?;
         }
         self.previous = Some(last_num);
-        self.newest = Some(self.newest.map_or(last_id, |n| n.max(last_id)));
+        if self.newest.is_none_or(|(_, newest)| last_id > newest) {
+            self.newest = Some((first_id, last_id));
+        }
         let mut next = Some(first_id);
         let mut last_start = 0;
         let mut last_seen = None;
@@ -242,18 +245,19 @@ impl Sequence {
     /// is behind its records is old. One that is ahead of them has seen
     /// records that are gone.
     pub fn finish(&mut self, a: &mut Account, file: &str) -> io::Result<()> {
-        let Some(newest) = self.newest else {
+        let Some((start, newest)) = self.newest else {
             return Ok(());
         };
         if self.next_id > newest.saturating_add(1) {
             a.note(file, 24, "records after the last one are gone", Damage)?;
         } else if self.next_id <= newest {
-            let level = if self.dirty || self.beyond {
-                Info
+            // Windows can write the header when it begins a block and leave
+            // the flag clear. Then it names the first ID of that block.
+            if self.dirty || self.beyond || self.next_id == start {
+                a.note(file, 24, "next record ID is behind the records", Info)?;
             } else {
-                Damage
-            };
-            a.note(file, 24, "next record ID is behind the records", level)?;
+                a.note(file, 24, "records after a closed header", Damage)?;
+            }
         }
         Ok(())
     }

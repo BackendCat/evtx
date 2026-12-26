@@ -158,7 +158,7 @@ impl Account {
             } else {
                 to - from
             };
-            let why = if torn { "torn record in slack" } else { why };
+            let why = if torn { "nonzero slack" } else { why };
             self.count(level, base + at as u64, lost, why);
         }
         if code == SLACK {

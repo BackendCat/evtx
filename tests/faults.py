@@ -110,6 +110,8 @@ FAULTS = [
      'step > *most', 'true', CLI, 'triage.py'),
     ('the first number is that of the header, which an export makes new', 'cli/src/summary.rs',
      'point.original.or(point.id)', 'point.id', CLI, 'edits.py'),
+    ('events behind a closed header are a note', 'cli/src/check.rs',
+     'self.next_id == start {', 'self.next_id >= start {', CLI, 'screen.py'),
     ('every second start of a record in slack is skipped', FRAME,
      '        if end == pos {\n            pos += 1;', '        if end == pos {\n            pos += 2;', PROOF, '`slack`'),
     ('a recovered record needs no signature', FRAME,

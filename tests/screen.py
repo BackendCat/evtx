@@ -74,6 +74,14 @@ def old_header():
     assert 'No damage' in screen and '4 events' in screen
     for reason in ('dirty file header', 'chunk beyond declared count', 'next record ID is behind'):
         assert reason in account
+    # Without the flag: Windows wrote it when it began the last block. Any
+    # other number contradicts the flag.
+    begun = header(fx.header(2) + fx.chunk() + fx.chunk(3), 24, '<Q', 3)
+    Path('begun.evtx').write_bytes(begun)
+    screen, account = run('--account', 'begun.evtx')
+    assert 'No damage' in screen and 'next record ID is behind' in account
+    Path('later.evtx').write_bytes(header(begun, 24, '<Q', 4))
+    assert 'says that the log was closed' in run('later.evtx', status=1)[0]
     Path('ahead.evtx').write_bytes(header(dirty.copy(), 24, '<Q', 9))
     assert 'the newest ones are missing' in run('ahead.evtx', status=1)[0]
     # The newest chunk in front of the oldest, once, as in a log that went round.

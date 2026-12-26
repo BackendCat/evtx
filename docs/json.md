@@ -27,7 +27,7 @@ One line per event, followed by a count and status. Fields are named so that `jq
 | `Name#2` | The next free suffix for a repeated name, starting at 2. |
 | `__file`, `__offset` | Path as read and byte offset of the record, starting at 0. |
 | `__id`, `__written` | The number and the time in the record's header. The time is 1601-01-01 in many exported logs. Prefer `TimeCreated_SystemTime`. |
-| `__hidden` | `"true"` on a recovered event outside the chain. |
+| `__hidden` | `"true"` on an event found inside another one. Absent on slack. |
 | `__source` | `covered`, `slack`, `extra` or `carved`. Absent on ordinary records. |
 | `__partial` | `"true"` if the event is [marked](#events-that-are-marked-partial). |
 
@@ -133,7 +133,7 @@ failures. Its `kind` describes the decoding result.
 | Source | Hidden | Meaning |
 |---|---|---|
 | `covered` | yes | Found inside the bytes claimed by another record. Later records may reuse its ID. |
-| `slack` | yes | Found beyond the live area with `--recover`. May be stale or unrelated. |
+| `slack` | no | Old bytes in unused space, read with `--recover`. Usual in healthy logs. Can be a copy of a live event, older than the log or of another log. |
 | `extra` | no | The file header did not count this chunk. An open log can do this. |
 | `carved` | no | Found by scanning for chunk headers with `--carve`. |
 
@@ -198,6 +198,7 @@ A log is a header of 4 KiB and then blocks of 64 KiB, which Windows calls chunks
 | `chunk out of sequence`, `broken circular sequence` | The event numbers jump between two blocks. |
 | `record ID out of sequence` | They jump inside a block. |
 | `records after the last one are gone` | The file header has counted more events than there are. |
+| `records after a closed header` | There are more events than the file header has counted, and it says that the log was closed. |
 | `last record offset`, `last record ID`, `last record in empty chunk`, `inconsistent number and ID ranges` | The events of a block are not those that its header names. |
 | `record data CRC` | The checksum over live records failed. Decoding still runs. |
 | `chunk header CRC`, `chunk header size`, `file CRC`, `header sizes or version`, `inconsistent chunk numbers`, `CRC flags disagree` | A header is wrong, or contradicts another. |
@@ -227,7 +228,7 @@ Any other reason on an event is a place where [its encoding](binxml.md) breaks a
 | `chunk beyond declared count` | Events in blocks that this old header doesn't count. They were read. Some programs skip them. |
 | `oldest chunk follows the newest` | A log of a fixed size went round. |
 | `nonzero slack` | Old bytes behind the last event of a block. By default the overview counts possible frames. |
-| `event in slack` | Recovered outside the live area. |
+| `event in slack` | An old record in unused space was read. The account gives it `source` `slack`. A frame there that can't be read is `unreadable` with one of the reasons above, without `damage`. |
 | `illegal XML character` | XML alone shows a named mark. JSON keeps the character. |
 | `unpaired surrogate`, `invalid SYSTEMTIME` | A value was repaired. |
 | `unknown ANSI code page` | Text with bytes over 127 that doesn't say its code page. It was read as Windows-1252. |
