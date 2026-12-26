@@ -53,7 +53,7 @@ Use XML-safe names. Escape text and attributes. Mark scalar repairs
 and incomplete events. Preserve the mark in flat fields.
 Emit one compact XML event or JSON object per line. JSON carries file,
 decimal string offset and ID, written time and the tree. Use the flat
-[projection](json.md) for rules. End the flat stream with a count and status. Join by file and offset. Keep values
+[projection](json.md) for rules. Flat ends with count and status. Join offsets within each input. Keep values
 as text except a numeric System EventID in flat output. No DLL messages. CRCs cannot establish authenticity.
 
 References are the libyal/libevtx EVTX format notes, MS-EVEN6 and

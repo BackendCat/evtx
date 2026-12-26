@@ -117,9 +117,9 @@ for further examination. Keep the partial mark in flat output.
   have charged names. There are at most 64 active instance tables of at
   most 16383 entries each. This is a code review bound, not a heap or
   stack theorem. It excludes allocator overhead and transient copies.
-* For n file bytes the event stream has at most floor(n/28) lines of at
-  most 8388608 bytes each. Every emitted event consumes a distinct frame
-  of at least 28 bytes. The account is separate and includes paths.
+* n bytes give at most floor(n/28) event lines of up to 8388608 bytes,
+  one per distinct frame of at least 28 bytes. Flat adds a trailer.
+  The account is separate.
   Up to eight workers and a writer hold local decoding state. At most
   24 chunks wait in the queue or workers together. Each stages at most
   524288 event bytes. Larger chunks are rendered again in order by the
