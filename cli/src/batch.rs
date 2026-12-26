@@ -39,6 +39,7 @@ pub struct Event {
     pub id: Option<u64>,
     pub source: Option<&'static str>,
     pub clear: u16,
+    pub target: Option<String>,
     pub summarize: bool,
     pub original_id: Option<u64>,
     pub fault: Option<binxml::Fault>,
@@ -155,6 +156,23 @@ fn details(root: &binxml::Element) -> (u16, Option<u64>) {
     (clear, id)
 }
 
+fn target(root: &binxml::Element, clear: u16) -> Option<String> {
+    if clear == 1102 {
+        return Some("Security".to_string());
+    }
+    if clear == 104 {
+        let data = named(root, "UserData");
+        let [user] = data.as_slice() else { return None };
+        let notices = named(user, "LogFileCleared");
+        let [notice] = notices.as_slice() else { return None };
+        let channel = text(notice, "Channel")?;
+        if (1..=256).contains(&channel.len()) && channel != "[missing]" {
+            return Some(channel.to_string());
+        }
+    }
+    None
+}
+
 /// For the framed events of a block, and for the hidden ones. They have a budget
 /// of their own, or they could use up that of the real events behind them.
 /// A quarter is enough for a full block of each public log.
@@ -186,6 +204,7 @@ pub fn decode(
         id: None,
         source,
         clear: 0,
+        target: None,
         summarize: options.summary,
         original_id: None,
         fault: None,
@@ -211,7 +230,15 @@ pub fn decode(
     let id = wide(b, start + 8);
     event.id = Some(id);
     let reader = &mut readers[usize::from(label == HIDDEN || label == STALE)];
-    let decoded = reader.read(start + 24, stop - 4, label == framing::SIZE_COPY);
+    // The last hidden record can share the size copy of a longer
+    // enclosing record. Any other mismatch needs a partial mark.
+    let mut torn = label == framing::SIZE_COPY;
+    if label == HIDDEN {
+        let copy = crate::word(b, stop - 4) as usize;
+        torn = copy != stop - start && !(stop == end && copy > stop - start
+            && copy <= stop && framing::recovery(b, stop - copy, stop, true) == stop);
+    }
+    let decoded = reader.read(start + 24, stop - 4, torn);
     // An event that can't be read doesn't say where it ends.
     let rest = match &decoded {
         Ok(decoded) => decoded.rest.or((label == HIDDEN).then_some(stop)),
@@ -255,6 +282,9 @@ pub fn decode(
             event.time = time(&decoded.root, written, options.summary);
             if options.summary {
                 (event.clear, event.original_id) = details(&decoded.root);
+                if !partial || event.clear == 1102 {
+                    event.target = target(&decoded.root, event.clear);
+                }
             }
         }
         Err(reason) => event.fault = Some((start, reason)),

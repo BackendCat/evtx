@@ -216,6 +216,10 @@ fn notes(text: &mut String, logs: &[Log], found: &Found) {
     if untimed > 0 {
         text.push_str(&format!("  {} without a time\n", count(untimed, "event is", "events are")));
     }
+    folders(text, found);
+}
+
+pub fn folders(text: &mut String, found: &Found) {
     if found.skipped > 0 {
         let files = count(found.skipped, "file was", "files were");
         text.push_str(&format!("  {} skipped: the name doesn't end in .evtx\n", files));
@@ -334,7 +338,7 @@ pub fn digest(logs: &[Log], found: &Found) -> String {
 }
 
 pub fn summary(logs: &mut [Log]) -> String {
-    let mut out = String::from("status\tevents\thidden\tpartial\tgaps\tresets\txml_gaps\tback\t1102\t104\tuntimed\tfirst_utc\tlast_utc\tfile\n");
+    let mut out = String::from("status\tevents\thidden\tpartial\tgaps\tresets\txml_gaps\tback\t1102\t104\tuntimed\tfirst_utc\tlast_utc\tclear_targets\tfile\n");
     for log in logs {
         let status = if log.has(Level::Failure) { 2 } else { log.has(Level::Damage) as u8 };
         out.push_str(&format!("{}\t{}\t{}\t{}\t{}\t{}\n",

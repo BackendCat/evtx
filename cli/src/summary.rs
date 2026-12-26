@@ -26,6 +26,8 @@ pub struct Summary {
     untimed: u64,
     security: u64,
     system: u64,
+    targets: Vec<String>,
+    unknown: bool,
 }
 
 impl Summary {
@@ -56,6 +58,13 @@ impl Summary {
         self.edge(&point);
         self.security += (event.clear == 1102) as u64;
         self.system += (event.clear == 104) as u64;
+        if event.clear != 0 {
+            match &event.target {
+                Some(name) if self.targets.contains(name) => (),
+                Some(name) if self.targets.len() < 8 => self.targets.push(name.clone()),
+                _ => self.unknown = true,
+            }
+        }
         self.untimed += point.time.is_none() as u64;
         let first = &mut self.run.first;
         if first.id.is_none() {
@@ -84,8 +93,23 @@ impl Summary {
         }
         let first = self.run.first.time.as_deref().unwrap_or("-");
         let last = self.run.last.time.as_deref().unwrap_or("-");
-        format!("{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+        let mut targets = vec![b'['];
+        for name in &self.targets {
+            if targets.len() > 1 {
+                targets.push(b',');
+            }
+            crate::render::string(&mut targets, name);
+        }
+        if self.unknown {
+            if targets.len() > 1 {
+                targets.push(b',');
+            }
+            targets.extend_from_slice(b"null");
+        }
+        targets.push(b']');
+        crate::render::quiet(&mut targets, false);
+        format!("{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
                 self.gaps, self.resets, self.xml_gaps, self.back, self.security,
-                self.system, self.untimed, first, last)
+                self.system, self.untimed, first, last, String::from_utf8_lossy(&targets))
     }
 }

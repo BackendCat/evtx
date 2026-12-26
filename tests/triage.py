@@ -1,0 +1,131 @@
+"""Hidden data, raw chunk boundaries and the per-file trust table."""
+import json
+import os
+from pathlib import Path
+from struct import pack_into, unpack_from
+import subprocess
+
+from damage import PROGRAM, LAST, FREE
+import fixture as fx
+from projection import literal, nodes
+from values import log
+
+
+def run(*args, status=0):
+    p = subprocess.run([PROGRAM, *args], capture_output=True, timeout=30)
+    assert p.returncode == status, (p.returncode, args, p.stderr[-500:])
+    return p.stdout.decode().splitlines(), p.stderr.splitlines()
+
+
+def events(data, *flags, status=0, mode='--flat'):
+    path.write_bytes(data)
+    lines, account = run(mode, '--account-json', *flags, path, status=status)
+    rows = list(map(json.loads, lines))
+    if mode == '--flat':
+        assert rows.pop() == {'__end': 'evtx', 'records': len(rows), 'status': status}
+    at = 0
+    published = []
+    for part in map(json.loads, account):
+        if 'start' in part:
+            assert at == int(part['start']) < int(part['end']), part
+            at = int(part['end'])
+            if part['kind'] in ('record', 'partial'):
+                published.append(part)
+    assert at == len(data) and len(rows) == len(published)
+    key = '__' if mode == '--flat' else ''
+    for span, row in zip(published, rows):
+        assert span['start'] == row[key+'offset']
+        assert span.get('source') == row.get(key+'source')
+        assert (span['kind'] == 'partial') == (key+'partial' in row)
+    return rows
+
+
+def summary(data, *flags, status=0):
+    path.write_bytes(data)
+    (header, line), _ = run('--summary', *flags, path, status=status)
+    row = dict(zip(header.split('\t'), line.split('\t'), strict=True))
+    assert row['status'] == str(status)
+    return row
+
+
+path = Path('triage.evtx')
+block = fx.chunk()
+whole = fx.record(9, b'', 1, b'o\0k\0')
+broken = fx.record(10, b'', 1, b'a\0\0\xd8b\0')
+block[FREE+3:FREE+3+len(whole)] = whole
+block[FREE+200:FREE+200+len(whole)] = whole[:-4] + bytes(4)
+block[-len(broken):] = broken
+data = fx.header() + block
+assert len(events(data)) == 2
+first, second, stale, damaged = events(data, '--recover')
+assert '__hidden' not in first and '__hidden' not in second
+assert stale['__hidden'] == damaged['__hidden'] == 'true'
+assert stale['__source'] == damaged['__source'] == 'slack'
+assert '__partial' not in stale and damaged['__partial'] == 'true'
+a, b = events(data, '--recover', mode='--json')[2:]
+assert a['hidden'] is b['hidden'] is b['partial'] is True and 'partial' not in a
+row = summary(data, '--recover')
+assert (row['events'], row['hidden'], row['partial'], row['gaps']) == ('4', '2', '1', '0')
+# Extra chunks are read even without --recover. This is normal on an open log.
+rows = events(fx.header()+fx.chunk()+fx.chunk(3))
+assert [r.get('__source') for r in rows] == [None, None, 'extra', 'extra']
+assert all('__hidden' not in r for r in rows)
+# The first chunk signature crosses a read, the second chunk ends early.
+raw = b'x'*65532 + fx.chunk() + b'xxx' + fx.chunk(3)[:FREE]
+rows = events(raw, '--carve', status=1)
+assert [r['__id'] for r in rows] == list('1234')
+assert all(r['__source'] == 'carved' and '__partial' not in r for r in rows)
+assert int(rows[0]['__offset']) == 65532 + 512
+assert events(b'x'*65536, '--carve', status=1) == []
+# Header sizes used to hide the second record also overwrite its trailer.
+block = fx.chunk(value=b'a\0\0\xd8b\0')
+end, = unpack_from('<I', block, 48)
+for i in (516, end-4):
+    pack_into('<I', block, i, end-512)
+outer, inner = events(fx.header()+fx.checksums(block), status=1)
+assert inner['__source'] == 'covered' and inner['__hidden'] == inner['__partial'] == 'true'
+# A one-tick reversal is enough. First and last are in log order.
+block = fx.chunk()
+pack_into('<Q', block, LAST+8, 4)
+pack_into('<Q', block, LAST+16, 116444735999999999)
+row = summary(fx.header()+fx.checksums(block), status=1)
+assert row['gaps'] == row['back'] == '1' and row['resets'] == '0'
+assert row['first_utc'] == '1970-01-01 00:00:00.0000000'
+assert row['last_utc'] == '1969-12-31 23:59:59.9999999'
+header = fx.header(3)
+pack_into('<QQ', header, 8, 1, 0)
+pack_into('<I', header, 124, fx.crc32(header[:120]))
+newest = fx.chunk(5)
+pack_into('<Q', newest, LAST+16, 116444736010000000)
+row = summary(header + fx.checksums(newest) + fx.chunk() + fx.chunk(3))
+assert row['gaps'] == row['back'] == row['resets'] == '0'
+assert row['last_utc'] == '1970-01-01 00:00:01.0000000'
+for channel, number, provider, n in [('Security', '1102', 'Eventlog', '1'),
+                                     ('System', '104', 'Eventlog', '1'),
+                                     ('Security', '104', 'Eventlog', '0'),
+                                     ('System', '104', 'Other', '0')]:
+    payload = [('System', [], [('Provider', [('Name', 'Microsoft-Windows-'+provider)], b''),
+                                ('Channel', [], literal(channel)), ('EventID', [], literal(number))])]
+    row = summary(log(14, b'\0\xff', nodes(fx.NAME + 21, payload)))
+    assert row[number] == n, row
+    want = [] if n == '0' else ['Security' if number == '1102' else None]
+    assert json.loads(row['clear_targets']) == want
+payload[0][2][0] = ('Provider', [('Name', 'Microsoft-Windows-Eventlog')], b'')
+target = 'Other\tLog\n'
+payload.append(('UserData', [], [('LogFileCleared', [], [('Channel', [], literal(target))])]))
+row = summary(log(14, b'\0\xff', nodes(fx.NAME + 21, payload)))
+assert json.loads(row['clear_targets']) == [target]
+folder = Path('many')
+folder.mkdir()
+for i in range(300):
+    os.link(path, folder / f'{i}.evtx')
+os.link(path, folder / 'two\tlines\n.evtx')
+(folder / 'empty.EVTX').touch()
+lines, errors = run('--summary', 'absent.evtx', folder, '--account-json', status=2)
+assert len(lines) == 304 and all(line.count('\t') == 14 for line in lines)
+assert lines[1].startswith('2\t0\t') and lines[-2].startswith('1\t0\t')
+assert json.loads(lines[-1].split('\t')[-1]).endswith('two\tlines\n.evtx')
+assert all('kind' in json.loads(error) for error in errors)
+for flags in [('--summary', '--flat'), ('--json', '--summary')]:
+    assert not run(*flags, path, status=2)[0]
+print('recovery, provenance, raw scan, clear notices, circular order and 303 summary rows passed')

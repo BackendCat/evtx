@@ -13,8 +13,8 @@ def unique(pairs):
     return result
 
 
-def read(binary, mode, path):
-    child = subprocess.run([binary, mode, '--account-json', '--', path.name],
+def read(binary, mode, path, recover=False):
+    child = subprocess.run([binary, mode, *(['--recover'] if recover else []), '--account-json', '--', path.name],
                            cwd=path.parent, capture_output=True, timeout=45)
     errors = Counter()
     start = 0
@@ -47,10 +47,10 @@ def read(binary, mode, path):
             assert size > end - start if tail else size == end - start
             if span.get('reason') == 'record size copy':
                 assert span['kind'] == 'partial' and raw[end-4:end] == bytes(4)
-            elif not tail and span.get('reason') != 'event hidden behind another':
+            elif not tail and span.get('source') != 'covered':
                 assert raw[end-4:end] == length
             assert int(span['id']) == int.from_bytes(raw[start+8:start+16], 'little')
-            expected.append((span['start'], span['id'], span['kind'] == 'partial'))
+            expected.append((span['start'], span['id'], span['kind'] == 'partial', span.get('source')))
         start = end
     assert start == len(raw)
     assert child.returncode == int(bool(errors))
@@ -58,8 +58,11 @@ def read(binary, mode, path):
     if mode == '--flat':
         assert json.loads(lines.pop(), object_pairs_hook=unique) == {
             '__end': 'evtx', 'records': len(expected), 'status': child.returncode}
-    for (at, number, partial), line in zip(expected, lines, strict=True):
+    for (at, number, partial, origin), line in zip(expected, lines, strict=True):
         row = json.loads(line, object_pairs_hook=unique)
+        prefix = '__' if mode == '--flat' else ''
+        assert row.get(prefix+'source') == origin
+        assert (prefix+'hidden' in row) == (origin in ('covered', 'slack'))
         if mode == '--flat':
             assert '__end' not in row and ('__partial' in row) == partial
             assert (row['__file'], row['__offset'], row['__id']) == (path.name, at, number)
@@ -82,15 +85,15 @@ def main(binary, samples):
     paths = sorted(samples.rglob('*.evtx'))
     assert paths
     print(len(paths), 'files')
-    for mode in ['--jsonl', '--flat']:
+    for mode, recover in [('--jsonl', False), ('--flat', False), ('--flat', True)]:
         total, refused = 0, 0
         errors = Counter()
         for path in paths:
-            n, faults = read(binary, mode, path)
+            n, faults = read(binary, mode, path, recover)
             total += n
             refused += bool(faults)
             errors.update(faults)
-        print(mode, total, 'lines,', refused, 'files with errors', errors)
+        print(mode, 'recover' if recover else 'default', total, 'lines,', refused, 'files with errors', errors)
 
 
 if __name__ == '__main__':

@@ -230,12 +230,7 @@ impl Dump {
                 self.chunk(&mut sequence, path, base, b, batch)?;
             }
             base += used as u64;
-            if let Some(last) = &mut self.progress {
-                if last.elapsed().as_secs() >= 2 {
-                    let _ = writeln!(io::stderr(), "evtx: file {}, read {} of {} bytes", self.account.logs.len(), base, size);
-                    *last = Instant::now();
-                }
-            }
+            self.progress(base, size);
             if used != request {
                 break;
             }
@@ -263,6 +258,15 @@ impl Dump {
             )?;
         }
         Ok(())
+    }
+
+    fn progress(&mut self, base: u64, size: u64) {
+        if let Some(last) = &mut self.progress {
+            if last.elapsed().as_secs() >= 2 {
+                let _ = writeln!(io::stderr(), "evtx: file {}, read {} of {} bytes", self.account.logs.len(), base, size);
+                *last = Instant::now();
+            }
+        }
     }
 
     // One sliding window. Keep 51 bytes so the signature and free offset
@@ -306,6 +310,7 @@ impl Dump {
             bytes.copy_within(step..used, 0);
             used -= step;
             base += step as u64;
+            self.progress(base, size);
         }
         self.account.end(path, base)?;
         if failed {
@@ -481,6 +486,11 @@ fn run() -> io::Result<u8> {
         }
     } else {
         let text = if dump.options.summary {
+            if dump.account.listing == Listing::Off {
+                let mut notes = String::new();
+                overview::folders(&mut notes, &found);
+                dump.account.say(notes.as_bytes())?;
+            }
             overview::summary(&mut dump.account.logs)
         } else {
             overview::screen(logs, &found, &given)

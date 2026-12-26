@@ -43,7 +43,7 @@ pub fn explain(why: &str) -> &'static str {
         "missing declared chunks" => "the file is shorter than its header says: the end is missing",
         "short chunk" => "the file ends inside a block: the end is missing",
         "short file header" | "missing file header" => "the file is too short to be a log",
-        "file signature" => "this is no .evtx file, or its beginning was overwritten",
+        "file signature" => "this is no .evtx file, or its beginning was overwritten. Try --carve for raw chunks",
         "header sizes or version" => "the file header has sizes or a version that no log has",
         "file CRC" => "the checksum of the file header is wrong",
         "inconsistent chunk numbers" => "the header's block numbers contradict each other",
