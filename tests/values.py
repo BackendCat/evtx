@@ -108,6 +108,11 @@ def limits():
             assert one(edge, xml=True)[0].text.endswith('x' * extra)
         else:
             assert one(edge, 'output limit', xml=True) == []
+    attr = b'\x06' + pack('<I', fx.NAME) + b'\x48X\0'*999 + b'\x08X\0'
+    repeated = element(pack('<I', fx.NAME), ref(), attr)
+    small = one(log(132, b'a'*2, repeated), xml=True)[0]
+    assert [n.get('Event') for n in small] == ['X'*1000]*2
+    assert one(log(132, b'a'*90, repeated), 'expansion budget') == []
     body = ref()
     for _ in range(70):
         body = element(pack('<I', fx.NAME), body)

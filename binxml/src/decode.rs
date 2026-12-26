@@ -369,7 +369,10 @@ impl Decoder<'_> {
                 value::unicode(c.take(n)?, c.pos - n)
             }
             8 | 72 => {
+                // Attribute continuation tokens bypass content() and
+                // can be replayed for every array item.
                 let start = c.pos;
+                self.charge(start, 2)?;
                 let ch = value::unicode(c.take(2)?, start)?;
                 if ch.is_empty() {
                     return Err((start, "null character reference"));
