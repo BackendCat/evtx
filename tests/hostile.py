@@ -118,6 +118,32 @@ def tails():
     assert covered(pack('<II', 0x2a2a, 28) * 7000)[0] == []
 
 
+def head_in_template():
+    """A hidden event with a broken template that has the head of a record in its GUID.
+    The event ends at that head, before the place of its fault. This stopped the program."""
+    block = fx.chunk()
+    last, free = unpack_from('<II', block, 44)
+    start = free - 4
+    template = start + 38
+    body, _ = fx.definition()
+    size = int.from_bytes(body[20:24], 'little') + 2
+    body = body[:8] + pack('<IIII', 0x2a2a, 28, 0, size) + body[24:] + b'\7\7'
+    body = body.replace(pack('<I', fx.NAME), pack('<I', fx.NAME - fx.TEMPLATE + template))
+    item = bytearray(fx.record(3, body, 1, b'x\0'))
+    pack_into('<I', item, 34, template)
+    end = start + len(item) + 4
+    block[start:end - 4] = item
+    pack_into('<I', block, last + 4, end - last)
+    pack_into('<I', block, end - 4, end - last)
+    pack_into('<I', block, 48, end)
+    with open('head.evtx', 'wb') as output:
+        output.write(fx.header() + fx.checksums(block))
+    child = subprocess.run([PROGRAM, '--flat', '--account-json', 'head.evtx'], capture_output=True, timeout=30)
+    assert child.returncode == 1 and child.stdout.endswith(b'{"__end":"evtx","records":2,"status":1}\n'), child
+    fault = [row for row in map(json.loads, child.stderr.splitlines()) if row['kind'] == 'unreadable'][0]
+    assert fault['reason'] == 'bytes after end token' and int(fault['at']) > int(fault['end'])
+
+
 def four_gigabytes():
     """A sparse log above 4 GiB. It takes no space, and offsets need 33 bits."""
     limit, _ = resource.getrlimit(resource.RLIMIT_FSIZE)
@@ -161,5 +187,6 @@ if __name__ == '__main__':
     small_output()
     one_name()
     tails()
+    head_in_template()
     four_gigabytes()
     many_faults()

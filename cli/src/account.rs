@@ -130,10 +130,11 @@ impl Account {
         self.reached = to;
         if let Some((at, why)) = fault {
             // A wrong checksum in a header loses the header, not events.
-            // Bytes behind an event begin at the fault, not at the event.
+            // Bytes behind an event begin at the fault, not at the event. In a
+            // template they can lie outside this range.
             let lost = if start == 0 && end <= 4096 {
                 0
-            } else if why == "bytes after end token" {
+            } else if why == "bytes after end token" && (start..end).contains(&at) {
                 (end - at) as u64
             } else {
                 to - from
