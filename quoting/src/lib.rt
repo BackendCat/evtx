@@ -1,0 +1,74 @@
+#![targets("x86_64-linux")]
+#![total]
+
+#[inline]
+fn digit(n: u8) -> u8
+    requires { n < 16 }
+    ensures { result ≡ specs.digit n }
+{
+    if n < 10 { 48 + n } else { 55 + n }
+}
+
+#[inline]
+fn json(out: &mut Vec<u8>, b: u8)
+    ensures { out.new ≡ out.old ++ specs.json b }
+{
+    if b == 34 {
+        out.extend_from_bytes(b"\\\"");
+    } else if b == 92 {
+        out.extend_from_bytes(b"\\\\");
+    } else if b < 32 {
+        out.extend_from_bytes(&[92, 117, 48, 48, digit(b / 16), digit(b % 16)]);
+    } else {
+        out.push(b);
+    }
+}
+
+#[inline]
+fn xml(out: &mut Vec<u8>, b: u8)
+    ensures { out.new ≡ out.old ++ specs.xml b }
+{
+    if b == 38 {
+        out.extend_from_bytes(b"&amp;");
+    } else if b == 60 {
+        out.extend_from_bytes(b"&lt;");
+    } else if b == 62 {
+        out.extend_from_bytes(b"&gt;");
+    } else if b == 34 {
+        out.extend_from_bytes(b"&quot;");
+    } else if b == 39 {
+        out.extend_from_bytes(b"&apos;");
+    } else if b == 9 {
+        out.extend_from_bytes(b"&#9;");
+    } else if b == 10 {
+        out.extend_from_bytes(b"&#10;");
+    } else if b == 13 {
+        out.extend_from_bytes(b"&#13;");
+    } else {
+        out.push(b);
+    }
+}
+
+pub fn escape(out: &mut Vec<u8>, bytes: &[u8], markup: bool)
+    ensures { out.new ≡ out.old ++ specs.encoded markup bytes.now }
+{
+    for &byte in bytes {
+        if markup {
+            xml(out, byte);
+        } else {
+            json(out, byte);
+        }
+    }
+}
+
+#[test]
+fn delimiters()
+    panics_only_if { ⊤ }
+{
+    let mut out = Vec::new();
+    escape(&mut out, b"\x01\n\x1f\x22\x5c", false);
+    assert!(out.as_slice() == b"\\u0001\\u000A\\u001F\\\"\\\\");
+    out.clear();
+    escape(&mut out, b"&<>\"'\n\t\r", true);
+    assert!(out.as_slice() == b"&amp;&lt;&gt;&quot;&apos;&#10;&#9;&#13;");
+}

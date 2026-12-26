@@ -1,0 +1,13 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.quoting.crate.given use escape-given
+from Rattle.quoting.specs use encoded
+from std.Path use ◌≡◌
+from std.List use ◌++◌
+
+abbrev pub escape {𝓁} : escape-given {𝓁, _}
+escape = record {
+  loop-byte = λ now. now.out.old ++ encoded now.markup now.byte-iterator
+    ≡ now.args.out.old ++ encoded now.markup now.bytes.now;
+}
