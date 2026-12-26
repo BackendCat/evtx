@@ -33,7 +33,7 @@ impl Model for Element {
 #[total]
 fn attributes(out: &mut Vec<u8>, pairs: &[(String, String)]) -> bool
     requires { length out.old < 8388608 }
-    ensures size { length out.new ≤ 8388613 }
+    ensures size { length out.new ≤ 8388615 }
     ensures fits {
         result ≡ true → (out.new ≡ out.old ++ specs.attributes pairs.now) × (length out.new < 8388608)
     }
@@ -57,7 +57,7 @@ fn attributes(out: &mut Vec<u8>, pairs: &[(String, String)]) -> bool
 #[total]
 fn xml(out: &mut Vec<u8>, item: &Element) -> bool
     requires { length out.old < 8388608 }
-    ensures size { length out.new ≤ 8388613 }
+    ensures size { length out.new ≤ 8388615 }
     ensures fits {
         result ≡ true → (out.new ≡ out.old ++ specs.document item.now) × (length out.new < 8388608)
     }

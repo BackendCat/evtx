@@ -7,10 +7,10 @@ from std.List use append-nil, append_assoc
 
 from native.List use length, lengths
 from Rattle.quoting.specs use quoted
-from std.Bool use Bool
+from std.Bool use Bool, cond
 from Prim.Native.Nat use ℕ, ◌≤◌
 
-pub short : (m : Bool) (b : ℕ) → length (quoted m b) ≤ 6
+pub short : (m : Bool) (b : ℕ) → length (quoted m b) ≤ cond m 8 6
 short m b = grind
 
 pub ruleset default_tactic = (auto, lengths, short, empty, cons, append-nil, append_assoc)

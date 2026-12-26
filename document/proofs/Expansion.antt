@@ -21,19 +21,19 @@ space empty = 0
 space (text s rest) = 1 + length s + space rest
 space (tag n a cs rest) = 1 + length n + pairs a + space cs + space rest
 
-escaped : (b : ℕ) → length (escape b) ≤ 6
+escaped : (b : ℕ) → length (escape b) ≤ 8
 escaped b = grind
 
-quoted : (s : Bytes) → length (encoded true s) ≤ 6 * length s
+quoted : (s : Bytes) → length (encoded true s) ≤ 8 * length s
 unfolding encoded
 quoted [] = omega
 quoted (b ∷ rest) = grind (lengths, escaped b, quoted rest)
 
-attribute_size : (a : Attributes) → length (attributes a) ≤ 6 * pairs a
+attribute_size : (a : Attributes) → length (attributes a) ≤ 8 * pairs a
 attribute_size [] = omega
 attribute_size (a ∷ rest) = grind (lengths, quoted a.1, attribute_size rest)
 
-pub xml_size : (f : Forest) → length (xml f) ≤ 6 * space f
+pub xml_size : (f : Forest) → length (xml f) ≤ 8 * space f
 xml_size empty = omega
 xml_size (text s rest) = grind (lengths, quoted s, xml_size rest)
 xml_size (tag n a cs rest) = grind (lengths, attribute_size a, xml_size cs, xml_size rest)
@@ -156,7 +156,7 @@ expand src (suc fuel) (suc gas) fields at =
 
 abbrev pub Bounded : {gas : ℕ} → Answer gas → Type 0
 Bounded (fault _ _) = ⊤
-Bounded {gas} (tree f left _) = (space f + left ≤ gas) × (length (xml f) + 6 * left ≤ 6 * gas)
+Bounded {gas} (tree f left _) = (space f + left ≤ gas) × (length (xml f) + 8 * left ≤ 8 * gas)
 
 bound : (gas : ℕ) (answer : Answer gas) → Bounded answer
 bound gas (fault _ _) = tt

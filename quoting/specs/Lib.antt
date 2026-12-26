@@ -13,7 +13,11 @@ json b = cond (eqb b 34) [ 92, 34 ]
         (cond (eqb b 92) [ 92, 92 ]
         (cond (ltb b 32) [ 92, 117, 48, 48, digit (b / 16), digit (b % 16) ] [ b ]))
 
--- XML 1.0 sections 2.4 and 3.3.3, for text already checked as XML Char.
+-- XML 1.0 sections 2.2, 2.4 and 3.3.3. It has no form at all for the other
+-- controls, not even a reference, so their name stands there: [U+0001].
+abbrev pub mark : ℕ → List ℕ
+mark b = [ 91, 85, 43, 48, 48, digit (b / 16), digit (b % 16), 93 ]
+
 abbrev pub xml : ℕ → List ℕ
 xml b = cond (eqb b 38) [ 38, 97, 109, 112, 59 ]
        (cond (eqb b 60) [ 38, 108, 116, 59 ]
@@ -22,7 +26,8 @@ xml b = cond (eqb b 38) [ 38, 97, 109, 112, 59 ]
        (cond (eqb b 39) [ 38, 97, 112, 111, 115, 59 ]
        (cond (eqb b 9) [ 38, 35, 57, 59 ]
        (cond (eqb b 10) [ 38, 35, 49, 48, 59 ]
-       (cond (eqb b 13) [ 38, 35, 49, 51, 59 ] [ b ])))))))
+       (cond (eqb b 13) [ 38, 35, 49, 51, 59 ]
+       (cond (ltb b 32) (mark b) [ b ]))))))))
 
 unfoldable pub encoded : Bool → List ℕ → List ℕ
 encoded mode [] = []
@@ -37,11 +42,11 @@ pub cons : (m : Bool) (b : ℕ) (bs : List ℕ) →
 unfolding encoded
 cons m b bs = refl
 
--- A quoted XML value has no raw tag delimiter, quote or line break.
+-- A quoted XML value has no raw tag delimiter, quote or control.
 abbrev pub xml_safe : List ℕ → Bool
 xml_safe [] = true
 xml_safe (b ∷ bs) =
-  not (eqb b 60 || eqb b 62 || eqb b 34 || eqb b 39 || eqb b 10 || eqb b 13)
+  not (eqb b 60 || eqb b 62 || eqb b 34 || eqb b 39 || ltb b 32)
     && xml_safe bs
 
 -- Scan a string body. A reverse solidus protects exactly one following
@@ -55,6 +60,10 @@ cases : {A : Type 0} (b : Bool) → (b ≡ true → A) → (b ≡ false → A) �
 cases true t f = t refl
 cases false t f = f refl
 
+marked_digit : (n : ℕ) (xs : List ℕ) → n < 16 → xml_safe xs ≡ true
+             → xml_safe (digit n ∷ xs) ≡ true
+marked_digit n xs small ok = cases (ltb n 10) (λ h. grind) λ h. grind
+
 xml_prefix : (b : ℕ) (xs : List ℕ) → xml_safe xs ≡ true → xml_safe (xml b ++ xs) ≡ true
 xml_prefix b xs ok =
   cases (eqb b 38) (λ h. grind) λ n1.
@@ -64,7 +73,11 @@ xml_prefix b xs ok =
   cases (eqb b 39) (λ h. grind) λ n5.
   cases (eqb b 9) (λ h. grind) λ n6.
   cases (eqb b 10) (λ h. grind) λ n7.
-  cases (eqb b 13) (λ h. grind) λ n8. grind
+  cases (eqb b 13) (λ h. grind) λ n8.
+  cases (ltb b 32) (λ h.
+    let low = marked_digit (b % 16) (93 ∷ xs) omega grind in
+    let both = marked_digit (b / 16) (digit (b % 16) ∷ 93 ∷ xs) grind low in
+    grind) λ n9. grind
 
 pub protected_xml : (xs : List ℕ) → xml_safe (encoded true xs) ≡ true
 unfolding encoded

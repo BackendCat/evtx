@@ -44,6 +44,8 @@ fn xml(out: &mut Vec<u8>, b: u8)
         out.extend_from_bytes(b"&#10;");
     } else if b == 13 {
         out.extend_from_bytes(b"&#13;");
+    } else if b < 32 {
+        out.extend_from_bytes(&[91, 85, 43, 48, 48, digit(b / 16), digit(b % 16), 93]);
     } else {
         out.push(b);
     }
@@ -78,13 +80,16 @@ fn delimiters()
     out.clear();
     escape(&mut out, b"&<>\"'\n\t\r", true);
     assert!(out.as_slice() == b"&amp;&lt;&gt;&quot;&apos;&#10;&#9;&#13;");
+    out.clear();
+    escape(&mut out, b"a\x00\x1f\x20", true);
+    assert!(out.as_slice() == b"a[U+0000][U+001F] ");
 }
 
 // Stop on the entity that reaches the line limit. Escapes take
-// at most six bytes. A caller can discard the unfinished prefix.
+// at most eight bytes. A caller can discard the unfinished prefix.
 pub fn bounded(out: &mut Vec<u8>, bytes: &[u8], markup: bool) -> bool
     requires { length out.old < 8388608 }
-    ensures size { length out.new ≤ 8388613 }
+    ensures size { length out.new ≤ cond markup 8388615 8388613 }
     ensures fits {
         result ≡ true → (out.new ≡ out.old ++ specs.encoded markup bytes.now) ×
         (length out.new < 8388608)
