@@ -80,7 +80,7 @@ A careful edit can leave no trace.
 Proved on x86-64 Linux with AVX2.
 [Mac, ARM Linux and older PCs](docs/portable.md) have optional `-unproved` downloads.
 Unproved means this build lacks Rattle's compiler proof.
-For these files set `file` as in [Download and check](docs/portable.md#download-and-check), then run
+After `gh auth login`, [set `file`](docs/portable.md#download-and-check) and run
 `gh attestation verify "$file" --repo BackendCat/evtx --source-ref refs/tags/v1.0.0 --signer-workflow BackendCat/evtx/.github/workflows/unproved.yml`.
 
 ### Proved build
@@ -94,7 +94,7 @@ sha256sum -c evtx-1.0.0-linux-x86_64.tar.gz.sha256 && tar -xf evtx-1.0.0-linux-x
 sudo install evtx-1.0.0-linux-x86_64/evtx /usr/local/bin/
 ```
 
-Verify with `gh attestation verify evtx-1.0.0-linux-x86_64.tar.gz --repo BackendCat/evtx`.
+Check with `gh attestation verify evtx-1.0.0-linux-x86_64.tar.gz --repo BackendCat/evtx`.
 
 ## A folder of logs
 
