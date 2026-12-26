@@ -47,9 +47,9 @@ One ordered tree per record. Each element has a name, ordered attributes
 and children (elements or text). Keep duplicate children and mixed text.
 Use XML-safe names, escape text and attributes, reject illegal characters.
 Emit one compact XML event or JSON object per line. JSON carries file,
-decimal string offset and ID, written time and the tree. Sigma should
-read that tree and join to the account by file and offset. Never execute
-markup from a value. No DLL messages. CRCs cannot establish authenticity.
+decimal string offset and ID, written time and the tree. Use the flat
+[projection](json.md) for Sigma. Join by file and offset. Keep values
+as text. No DLL messages. CRCs cannot establish authenticity.
 
 References are the libyal/libevtx EVTX format notes, MS-EVEN6 and
 omerbenamram/evtx v0.18.0 (MIT or Apache-2.0). Only the last may be ported.

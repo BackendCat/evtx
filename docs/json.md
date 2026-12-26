@@ -31,6 +31,7 @@ the generated Windows log gives these fields on one line.
   sections. Keep direct text in order. Omit namespace declarations.
 * A duplicate key, including a clash with reserved metadata or a System
   field, refuses the projection for that record. No last value wins.
+  Data names starting with __ are reserved, even when unused.
   Read the ordered tree to retain all occurrences. A refusal appears in
   the account and causes status 1. Keep provenance out of keyword matching.
 
@@ -51,5 +52,6 @@ bytes from the start of the file. End is exclusive. Kinds are file-header,
 chunk-header, record, zero and unreadable. An ID accompanies a framed
 candidate. An unreadable span has at and reason. Independent diagnostics
 have kind error or info, file, at and reason, without start or end.
-An output failure may itself prevent a complete account. Use a separate
-source identifier if the same path can refer to different acquisitions.
+An event output failure invalidates stdout. The reader continues the
+account when stderr still works. A failed account stream can lose spans.
+Use a separate
