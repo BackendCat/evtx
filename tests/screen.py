@@ -93,6 +93,19 @@ def old_header():
     assert 'hidden bytes' in run('hidden.evtx', status=1)[0]
 
 
+def unused():
+    """Whole records behind the free offset are counted, and are no damage."""
+    block = fx.chunk()
+    free = int.from_bytes(block[48:52], 'little')
+    records = bytes(block[512:free])
+    block[free + 3:free + 3 + len(records)] = records
+    Path('unused.evtx').write_bytes(fx.header() + block)
+    screen, account = run('--account-json', 'unused.evtx')
+    assert '2 events in 1 file' in screen and '2 older events lie there whole' in screen
+    row = [json.loads(line) for line in account.splitlines() if '"unused"' in line]
+    assert [(r['start'], r['end']) for r in row] == [(str(4096 + free), '69632')]
+
+
 def steers(text):
     return [c for c in text if c != '\n' and (unicodedata.category(c) == 'Cc'
             or '\u200e' <= c <= '\u200f' or '\u2028' <= c <= '\u202e' or '\u2066' <= c <= '\u2069')]
@@ -134,6 +147,7 @@ def calls():
 if __name__ == '__main__':
     folders()
     old_header()
+    unused()
     terminal()
     calls()
     print('first screen, folders, old headers and terminal checks passed')

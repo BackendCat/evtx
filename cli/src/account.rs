@@ -142,7 +142,7 @@ impl Account {
         }
         if code == SLACK {
             if let Some(log) = self.logs.last_mut() {
-                log.old += headings(&block[start..end]);
+                log.old += left_over(&block[start..end]);
             }
         }
         self.line(
@@ -212,14 +212,21 @@ impl Account {
     }
 }
 
-/// How many places in unused bytes begin like a record.
-fn headings(b: &[u8]) -> u64 {
+/// How many whole records lie in unused bytes: signature, size and the
+/// repeated size agree. What is in them isn't looked at.
+fn left_over(b: &[u8]) -> u64 {
     let mut found = 0;
     let mut i = 0;
-    while i + 8 <= b.len() {
-        if b[i] == 42 && word(b, i) == 0x2a2a && (28..=65024).contains(&word(b, i + 4)) {
+    while i + 28 <= b.len() {
+        let size = word(b, i + 4) as usize;
+        if b[i] == 42
+            && word(b, i) == 0x2a2a
+            && size >= 28
+            && size <= b.len() - i
+            && word(b, i + size - 4) as usize == size
+        {
             found += 1;
-            i += 8;
+            i += size;
         } else {
             i += 1;
         }

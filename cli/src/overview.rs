@@ -196,8 +196,8 @@ fn notes(text: &mut String, logs: &[Log], skipped: u64) {
             let old: u64 = logs.iter().map(|log| log.old).sum();
             if old > 0 {
                 text.push_str(&format!(
-                    ". {} there like an event. This program doesn't read them, EVTXtract can",
-                    count(old, "place begins", "places begin")
+                    ".\n    {} there whole, some are copies. evtx_dump --recover-records can read such",
+                    count(old, "older event lies", "older events lie")
                 ));
             }
         }
