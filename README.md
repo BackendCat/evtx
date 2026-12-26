@@ -77,7 +77,7 @@ A careful edit can leave no trace.
 
 ## Install
 
-Proved on x86-64 Linux with AVX2.
+Proved on x86-64-v3 Linux.
 [Mac, ARM Linux and older PCs](docs/portable.md) have optional `-unproved` downloads.
 Unproved means this build lacks Rattle's compiler proof.
 After `gh auth login`, [set `file`](docs/portable.md#download-and-check) and run
