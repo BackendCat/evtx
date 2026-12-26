@@ -74,7 +74,7 @@ if __name__ == '__main__':
     assert event['UserData.Session.@Code'] == '03' and event['UserData.Session.User'] == fx.TEXT
     # The view for people keeps what the strict one refuses.
     twice = flat([data('X'), data('X'), data('EventID'), data('__offset')])
-    assert twice['X'] == twice['X#2'] == twice['EventData.EventID'] == 'value'
+    assert twice['X'] == twice.get('X#2') == twice['EventData.EventID'] == 'value'
     assert twice['EventData.__offset'] == 'value' and twice['EventID'] == 7
     project([data('X'), data('X')], 'duplicate Sigma field')
     project([data('EventID')], 'reserved Sigma field')

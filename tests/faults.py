@@ -35,7 +35,7 @@ FAULTS = [
      '    if b == 34 {\n        out.extend_from_bytes(b"\\\\\\"");\n    } else if b == 92', '    if b == 92',
      '//quoting', '`json`'),
     ('a template may call itself', DOC,
-     'if seen(active, p)', 'if false', '//document', '`'),
+     'if seen(active, p)', 'if false', '//document', '`resolve`'),
     ('hidden bytes behind an event are not told', 'binxml/src/decode.rs',
      '                        self.fault.get_or_insert(fault);\n', '', CLI, 'screen.py'),
     ('a repaired value hides a fault', 'cli/src/batch.rs',
