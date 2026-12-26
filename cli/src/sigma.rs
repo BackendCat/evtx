@@ -18,6 +18,9 @@ struct Flat<'a> {
     out: &'a mut Vec<u8>,
     keys: Vec<String>,
     unnamed: usize,
+    // For rules a field that is taken or reserved refuses the event. For
+    // people the field gets another name, and no event is left out.
+    strict: bool,
 }
 
 fn system_key(key: &str) -> bool {
@@ -49,18 +52,32 @@ impl Flat<'_> {
         if self.keys.len() >= 1024 || key.len() > 4096 {
             return Err("Sigma field limit");
         }
-        if self.keys.iter().any(|k| k.as_str() == key) {
-            return Err("duplicate Sigma field");
+        let mut key = key.to_string();
+        if self.keys.contains(&key) {
+            if self.strict {
+                return Err("duplicate Sigma field");
+            }
+            let mut n = 2;
+            while self.keys.contains(&format!("{}#{}", key, n)) {
+                n += 1;
+            }
+            key = format!("{}#{}", key, n);
         }
         if !self.keys.is_empty() {
             self.out.push(b',');
         }
-        self.keys.push(key.to_string());
-        string(self.out, key);
+        string(self.out, &key);
+        self.keys.push(key);
         self.out.push(b':');
-        if numeric {
-            let id = value.parse::<u16>().map_err(|_| "invalid System EventID")?;
+        let number = if numeric {
+            value.parse::<u16>().ok()
+        } else {
+            None
+        };
+        if let Some(id) = number {
             self.out.extend_from_slice(id.to_string().as_bytes());
+        } else if numeric && self.strict {
+            return Err("invalid System EventID");
         } else {
             string(self.out, value);
         }
@@ -83,7 +100,10 @@ impl Flat<'_> {
             self.element(item, &key, Scope::Data)
         } else {
             if system_key(label) || label.starts_with("__") {
-                return Err("reserved Sigma field");
+                if self.strict {
+                    return Err("reserved Sigma field");
+                }
+                return self.element(item, &format!("EventData.{}", label), Scope::Data);
             }
             self.element(item, label, Scope::Data)
         }
@@ -120,7 +140,9 @@ impl Flat<'_> {
                             let kind = match e.name.as_str() {
                                 "System" => Scope::System,
                                 "EventData" => Scope::Payload,
-                                key if system_key(key) || key.starts_with("__") => {
+                                key if self.strict
+                                    && (system_key(key) || key.starts_with("__")) =>
+                                {
                                     return Err("reserved Sigma field");
                                 }
                                 _ => Scope::Nested,
@@ -151,17 +173,23 @@ pub fn record(
     id: u64,
     written: u64,
     tree: &Element,
+    strict: bool,
+    partial: bool,
 ) -> Status {
     out.push(b'{');
     let mut flat = Flat {
         out,
         keys: Vec::new(),
         unnamed: 0,
+        strict,
     };
     flat.field("__file", file, false)?;
     flat.field("__offset", &offset.to_string(), false)?;
     flat.field("__id", &id.to_string(), false)?;
     flat.field("__written", &binxml::filetime(written), false)?;
+    if partial {
+        flat.field("__partial", "true", false)?;
+    }
     flat.element(tree, "Event", Scope::Root)?;
     out.push(b'}');
     Ok(())

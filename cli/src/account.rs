@@ -1,21 +1,47 @@
+use crate::overview::Log;
 use crate::{render, word};
 use framing::*;
 use std::io::{self, BufWriter, Stderr, Write};
 
+/// What a line of the account means for the person who wants the events.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Level {
+    /// No event is missing or changed by this.
+    Info,
+    /// Events can be missing, incomplete or changed here.
+    Damage,
+    /// The program couldn't do its work. That says nothing about the log.
+    Failure,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Listing {
+    Off,
+    Text,
+    Json,
+}
+
 pub struct Account {
-    pub json: bool,
+    pub listing: Listing,
     pub damaged: bool,
+    pub failed: bool,
+    pub logs: Vec<Log>,
     out: BufWriter<Stderr>,
     buf: Vec<u8>,
+    // Where the next span of the current file has to begin.
+    reached: u64,
 }
 
 impl Account {
     pub fn new() -> Self {
         Self {
-            json: false,
+            listing: Listing::Off,
             damaged: false,
+            failed: false,
+            logs: Vec::new(),
             out: BufWriter::new(io::stderr()),
             buf: Vec::new(),
+            reached: 0,
         }
     }
 
@@ -23,10 +49,49 @@ impl Account {
         self.out.flush()
     }
 
-    pub fn note(&mut self, file: &str, at: u64, why: &str, fault: bool) -> io::Result<()> {
-        self.damaged |= fault;
-        let kind = if fault { "error" } else { "info" };
-        self.line(file, None, kind, None, Some((at, why)))
+    /// Text for people, beside the listing.
+    pub fn say(&mut self, text: &[u8]) -> io::Result<()> {
+        self.out.write_all(text)
+    }
+
+    pub fn begin(&mut self, file: &str) {
+        self.reached = 0;
+        self.logs.push(Log::new(file));
+    }
+
+    /// Each byte that was read has to lie in exactly one span.
+    pub fn end(&mut self, file: &str, read: u64) -> io::Result<()> {
+        if self.reached != read {
+            let at = self.reached;
+            self.note(file, at, "account does not cover the file", Level::Failure)?;
+        }
+        Ok(())
+    }
+
+    fn count(&mut self, level: Level, at: u64, size: u64, why: &'static str) {
+        self.damaged |= level == Level::Damage;
+        self.failed |= level == Level::Failure;
+        if let Some(log) = self.logs.last_mut() {
+            log.found(level, at, size, why);
+        }
+    }
+
+    pub fn note(
+        &mut self,
+        file: &str,
+        at: u64,
+        why: &'static str,
+        level: Level,
+    ) -> io::Result<()> {
+        self.count(level, at, 0, why);
+        let kind = if level == Level::Info { "info" } else { "error" };
+        self.line(file, None, kind, None, Some((at, why)), level)
+    }
+
+    pub fn event(&mut self, time: Option<String>, marked: bool) {
+        if let Some(log) = self.logs.last_mut() {
+            log.event(time, marked);
+        }
     }
 
     pub fn span(
@@ -37,27 +102,56 @@ impl Account {
         range: (usize, usize, u8),
         id: Option<u64>,
         error: Option<binxml::Fault>,
-        partial: bool,
+        event: Option<bool>,
     ) -> io::Result<()> {
         let (start, end, code) = range;
-        let (kind, fault) = if let Some(f) = error {
-            (if partial { "partial" } else { "unreadable" }, Some(f))
+        let (kind, fault, level) = if let Some(f) = error {
+            match event {
+                Some(true) => ("partial", Some(f), Level::Info),
+                Some(false) => ("partial", Some(f), Level::Damage),
+                None => ("unreadable", Some(f), Level::Damage),
+            }
         } else {
             match code {
-                FILE_HEADER => ("file-header", None),
-                CHUNK_HEADER => ("chunk-header", None),
-                CANDIDATE => ("record", None),
-                ZERO => ("zero", None),
-                _ => ("unreadable", Some(reason(block, start, code))),
+                FILE_HEADER => ("file-header", None, Level::Info),
+                CHUNK_HEADER => ("chunk-header", None, Level::Info),
+                CANDIDATE => ("record", None, Level::Info),
+                ZERO => ("zero", None, Level::Info),
+                // Behind the last record. Often the rest of older ones.
+                SLACK => ("unused", Some(reason(block, start, code)), Level::Info),
+                PADDING => ("file-header", Some(reason(block, start, code)), Level::Info),
+                _ => ("unreadable", Some(reason(block, start, code)), Level::Damage),
             }
         };
-        self.damaged |= fault.is_some();
+        let (from, to) = (base + start as u64, base + end as u64);
+        if from != self.reached {
+            self.note(file, from, "account does not cover the file", Level::Failure)?;
+        }
+        self.reached = to;
+        if let Some((at, why)) = fault {
+            // A wrong checksum in a header loses the header, not events.
+            // Bytes behind an event begin at the fault, not at the event.
+            let lost = if start == 0 && end <= 4096 {
+                0
+            } else if why == "bytes after end token" {
+                (end - at) as u64
+            } else {
+                to - from
+            };
+            self.count(level, base + at as u64, lost, why);
+        }
+        if code == SLACK {
+            if let Some(log) = self.logs.last_mut() {
+                log.old += headings(&block[start..end]);
+            }
+        }
         self.line(
             file,
-            Some((base + start as u64, base + end as u64)),
+            Some((from, to)),
             kind,
             id,
             fault.map(|(at, message)| (base + at as u64, message)),
+            level,
         )
     }
 
@@ -68,14 +162,19 @@ impl Account {
         kind: &str,
         id: Option<u64>,
         fault: Option<(u64, &str)>,
+        level: Level,
     ) -> io::Result<()> {
+        if self.listing == Listing::Off {
+            return Ok(());
+        }
+        let json = self.listing == Listing::Json;
         let buf = &mut self.buf;
         buf.clear();
-        if self.json {
+        if json {
             buf.extend_from_slice(b"{\"file\":");
         }
         render::string(buf, file);
-        if self.json {
+        if json {
             buf.extend_from_slice(format!(",\"kind\":\"{}\"", kind).as_bytes());
             if let Some((a, b)) = span {
                 buf.extend_from_slice(format!(",\"start\":\"{}\",\"end\":\"{}\"", a, b).as_bytes());
@@ -86,6 +185,9 @@ impl Account {
             if let Some((at, message)) = fault {
                 buf.extend_from_slice(format!(",\"at\":\"{}\",\"reason\":", at).as_bytes());
                 render::string(buf, message);
+            }
+            if level == Level::Damage {
+                buf.extend_from_slice(b",\"damage\":true");
             }
             buf.push(125);
         } else {
@@ -100,10 +202,29 @@ impl Account {
             if let Some((at, message)) = fault {
                 buf.extend_from_slice(format!(" at {} {}", at, message).as_bytes());
             }
+            if level == Level::Damage {
+                buf.extend_from_slice(b" DAMAGE");
+            }
         }
         buf.push(10);
-        self.out.write_all(buf)
+        render::quiet(&mut self.buf, false);
+        self.out.write_all(&self.buf)
     }
+}
+
+/// How many places in unused bytes begin like a record.
+fn headings(b: &[u8]) -> u64 {
+    let mut found = 0;
+    let mut i = 0;
+    while i + 8 <= b.len() {
+        if b[i] == 42 && word(b, i) == 0x2a2a && (28..=65024).contains(&word(b, i + 4)) {
+            found += 1;
+            i += 8;
+        } else {
+            i += 1;
+        }
+    }
+    found
 }
 
 fn reason(b: &[u8], start: usize, code: u8) -> binxml::Fault {

@@ -11,13 +11,64 @@ pub struct Event {
     pub limit: usize,
     pub id: Option<u64>,
     pub fault: Option<binxml::Fault>,
+    /// All of the event is there, and a value was changed to fit into XML.
+    pub repaired: bool,
     pub length: usize,
+    /// To the second, as in 2016-06-29 15:24:34.
+    pub time: Option<String>,
 }
 
 pub struct Batch {
     pub spans: Vec<Span>,
     pub events: Vec<Event>,
     pub bytes: Vec<u8>,
+}
+
+// The time that the event itself gives. The one in the record's header is
+// often zero in logs that were exported with a filter.
+fn time(root: &binxml::Element, written: u64) -> Option<String> {
+    for system in named(root, "System") {
+        for created in named(system, "TimeCreated") {
+            for (key, value) in &created.attributes {
+                if key == "SystemTime" {
+                    if let Some(text) = seconds(value) {
+                        return Some(text);
+                    }
+                }
+            }
+        }
+    }
+    if written == 0 {
+        return None;
+    }
+    seconds(&binxml::filetime(written))
+}
+
+fn named<'a>(from: &'a binxml::Element, name: &str) -> Vec<&'a binxml::Element> {
+    let mut found = Vec::new();
+    for child in &from.children {
+        if let binxml::Node::Element(e) = child {
+            if e.name == name {
+                found.push(e);
+            }
+        }
+    }
+    found
+}
+
+fn seconds(text: &str) -> Option<String> {
+    let head = text.as_bytes().get(..19)?;
+    for (&b, &shape) in head.iter().zip(b"0000-00-00T00:00:00") {
+        let fits = if shape == b'0' {
+            b.is_ascii_digit()
+        } else {
+            b == shape
+        };
+        if !fits {
+            return None;
+        }
+    }
+    Some(text[..19].replace('T', " "))
 }
 
 pub fn decode(
@@ -35,7 +86,9 @@ pub fn decode(
         limit: end,
         id: None,
         fault: None,
+        repaired: false,
         length: 0,
+        time: None,
     };
     if label == framing::SIZE_COPY && !matches!(mode, Format::Sigma) {
         let limit = framing::torn(b, start, end);
@@ -50,24 +103,33 @@ pub fn decode(
     let id = wide(b, start + 8);
     event.id = Some(id);
     let decoded = if matches!(mode, Format::Sigma) {
-        chunk.decode(start + 24, end - 4).map(|tree| (tree, None))
+        chunk
+            .decode(start + 24, end - 4)
+            .map(|root| binxml::Decoded {
+                root,
+                fault: None,
+                repair: None,
+            })
     } else {
         chunk.read(start + 24, event.limit - 4, label == framing::SIZE_COPY)
     };
     match decoded {
-        Ok((tree, fault)) => match render::record(
+        Ok(decoded) => match render::record(
             line,
             mode,
             file,
             base + start as u64,
             id,
             wide(b, start + 16),
-            &tree,
-            fault.is_some(),
+            &decoded.root,
+            decoded.fault.is_some() || decoded.repair.is_some(),
         ) {
             Ok(()) => {
-                event.fault = fault;
+                render::quiet(line, matches!(mode, Format::Xml));
+                event.repaired = decoded.fault.is_none() && decoded.repair.is_some();
+                event.fault = decoded.fault.or(decoded.repair);
                 event.length = line.len();
+                event.time = time(&decoded.root, wide(b, start + 16));
             }
             Err(reason) => event.fault = Some((start, reason)),
         },

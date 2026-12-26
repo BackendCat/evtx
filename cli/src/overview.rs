@@ -1,0 +1,312 @@
+//! What a person sees first: how much there is, from when to when, what is
+//! damaged, and which command gives the events.
+
+use crate::account::Level;
+use crate::explain::explain;
+use crate::render;
+
+struct Finding {
+    why: &'static str,
+    level: Level,
+    first: u64,
+    places: u64,
+    bytes: u64,
+}
+
+pub struct Log {
+    pub name: String,
+    pub events: u64,
+    pub old: u64,
+    marked: u64,
+    untimed: u64,
+    span: Option<(String, String)>,
+    findings: Vec<Finding>,
+}
+
+impl Log {
+    pub fn new(name: &str) -> Self {
+        Self {
+            name: name.to_string(),
+            events: 0,
+            old: 0,
+            marked: 0,
+            untimed: 0,
+            span: None,
+            findings: Vec::new(),
+        }
+    }
+
+    pub fn event(&mut self, time: Option<String>, marked: bool) {
+        self.events += 1;
+        self.marked += marked as u64;
+        let Some(time) = time else {
+            self.untimed += 1;
+            return;
+        };
+        match &mut self.span {
+            Some((a, b)) => {
+                if time < *a {
+                    *a = time;
+                } else if time > *b {
+                    *b = time;
+                }
+            }
+            None => self.span = Some((time.clone(), time)),
+        }
+    }
+
+    pub fn found(&mut self, level: Level, at: u64, size: u64, why: &'static str) {
+        for f in &mut self.findings {
+            if f.why == why && f.level == level {
+                f.places += 1;
+                f.bytes += size;
+                f.first = f.first.min(at);
+                return;
+            }
+        }
+        self.findings.push(Finding {
+            why,
+            level,
+            first: at,
+            places: 1,
+            bytes: size,
+        });
+    }
+
+    fn has(&self, level: Level) -> bool {
+        self.findings.iter().any(|f| f.level == level)
+    }
+}
+
+// Long lists hide what matters. Whatever is cut is counted, and the account
+// has all of it.
+const ROWS: usize = 12;
+const LINES: usize = 20;
+
+fn count(n: u64, one: &str, many: &str) -> String {
+    if n == 1 {
+        format!("1 {}", one)
+    } else {
+        format!("{} {}", n, many)
+    }
+}
+
+fn path(name: &str) -> String {
+    let plain = !name.is_empty()
+        && name.bytes().all(|b| (33..127).contains(&b) && !b"\"'\\$`!&;|<>(){}[]*?#~".contains(&b));
+    if plain {
+        return name.to_string();
+    }
+    let mut out = Vec::new();
+    render::string(&mut out, name);
+    render::quiet(&mut out, false);
+    String::from_utf8_lossy(&out).to_string()
+}
+
+// A command that people paste. The name of a file can be an attack too.
+fn argument(name: &str) -> String {
+    let dashes = if name.starts_with('-') { "-- " } else { "" };
+    let safe = |b: u8| b.is_ascii_alphanumeric() || b"%+,-./:=@_".contains(&b);
+    if !name.is_empty() && name.bytes().all(safe) {
+        format!("{}{}", dashes, name)
+    } else if !name.is_empty() && name.bytes().all(|b| safe(b) || b == b' ') {
+        format!("{}'{}'", dashes, name)
+    } else {
+        "FILE...".to_string()
+    }
+}
+
+fn sentences(text: &mut String, logs: &[Log], level: Level) {
+    let mut lines = 0;
+    let (mut files, mut kinds) = (0, 0);
+    // Where most is at stake comes first.
+    let mut order: Vec<usize> = (0..logs.len()).filter(|&i| logs[i].has(level)).collect();
+    order.sort_by_key(|&i| (u64::MAX - logs[i].events, i));
+    for i in order {
+        let log = &logs[i];
+        if lines >= LINES {
+            files += 1;
+            kinds += log.findings.iter().filter(|f| f.level == level).count() as u64;
+            continue;
+        }
+        text.push_str(&format!("  {}\n", path(&log.name)));
+        lines += 1;
+        // Different reasons often have one meaning. Say it once.
+        let mut said: Vec<&str> = Vec::new();
+        for f in log.findings.iter().filter(|f| f.level == level) {
+            let meaning = explain(f.why, level);
+            if said.contains(&meaning) {
+                continue;
+            }
+            said.push(meaning);
+            let same = || log.findings.iter().filter(|g| g.level == level && explain(g.why, level) == meaning);
+            let places: u64 = same().map(|g| g.places).sum();
+            let bytes: u64 = same().map(|g| g.bytes).sum();
+            let first = same().map(|g| g.first).min().unwrap_or(0);
+            let place = if level == Level::Failure {
+                String::new()
+            } else if places == 1 {
+                format!("byte {}: ", first)
+            } else {
+                format!("{} places, first at byte {}: ", places, first)
+            };
+            text.push_str(&format!("    {}{}", place, meaning));
+            if bytes > 0 && level == Level::Damage {
+                text.push_str(&format!(" ({})", count(bytes, "byte", "bytes")));
+            }
+            text.push('\n');
+            lines += 1;
+        }
+    }
+    if files > 0 {
+        text.push_str(&format!(
+            "  and {} in {}, in the account below\n",
+            count(kinds, "more finding", "more findings"),
+            count(files, "more file", "more files")
+        ));
+    }
+}
+
+fn notes(text: &mut String, logs: &[Log], skipped: u64) {
+    let mut said: Vec<&str> = Vec::new();
+    for log in logs {
+        for f in log.findings.iter().filter(|f| f.level == Level::Info) {
+            let meaning = explain(f.why, Level::Info);
+            if !said.contains(&meaning) {
+                said.push(meaning);
+            }
+        }
+    }
+    let untimed: u64 = logs.iter().map(|log| log.untimed).sum();
+    if said.is_empty() && skipped + untimed == 0 {
+        return;
+    }
+    text.push_str("\nNotes. No event is missing because of these:\n");
+    for meaning in said {
+        let of = |log: &Log| -> u64 {
+            log.findings
+                .iter()
+                .filter(|f| f.level == Level::Info && explain(f.why, Level::Info) == meaning)
+                .map(|f| f.places)
+                .sum()
+        };
+        let files = logs.iter().filter(|log| of(log) > 0).count() as u64;
+        text.push_str(&format!("  {}: {}", count(files, "file", "files"), meaning));
+        if meaning == explain("nonzero slack", Level::Info) {
+            let old: u64 = logs.iter().map(|log| log.old).sum();
+            if old > 0 {
+                text.push_str(&format!(
+                    ". {} there like an event. This program doesn't read them, EVTXtract can",
+                    count(old, "place begins", "places begin")
+                ));
+            }
+        }
+        text.push('\n');
+    }
+    if untimed > 0 {
+        text.push_str(&format!("  {} without a time\n", count(untimed, "event is", "events are")));
+    }
+    if skipped > 0 {
+        let files = count(skipped, "file was", "files were");
+        text.push_str(&format!("  {} skipped: the name doesn't end in .evtx\n", files));
+    }
+}
+
+fn total(logs: &[Log]) -> String {
+    let events: u64 = logs.iter().map(|log| log.events).sum();
+    let mut text = format!(
+        "{} in {}",
+        count(events, "event", "events"),
+        count(logs.len() as u64, "file", "files")
+    );
+    let spans = || logs.iter().filter_map(|log| log.span.as_ref());
+    if let (Some(a), Some(b)) = (spans().map(|s| &s.0).min(), spans().map(|s| &s.1).max()) {
+        text.push_str(&format!(", from {} to {} UTC", a, b));
+    }
+    text
+}
+
+fn table(text: &mut String, logs: &[Log]) {
+    let mut order: Vec<usize> = (0..logs.len()).filter(|&i| logs[i].events > 0).collect();
+    if order.is_empty() {
+        return;
+    }
+    order.sort_by_key(|&i| (u64::MAX - logs[i].events, i));
+    text.push_str("\n    events  first (UTC)          last (UTC)           file\n");
+    for &i in order.iter().take(ROWS) {
+        let log = &logs[i];
+        let (a, b) = match &log.span {
+            Some((a, b)) => (a.as_str(), b.as_str()),
+            None => ("no time", ""),
+        };
+        let flag = if log.has(Level::Damage) {
+            "DAMAGED "
+        } else {
+            ""
+        };
+        text.push_str(&format!("{:>10}  {:<19}  {:<19}  {}{}\n", log.events, a, b, flag, path(&log.name)));
+    }
+    if order.len() > ROWS {
+        let rest: u64 = order[ROWS..].iter().map(|&i| logs[i].events).sum();
+        text.push_str(&format!(
+            "{:>10}  in {}\n",
+            rest,
+            count((order.len() - ROWS) as u64, "more file", "more files")
+        ));
+    }
+    let empty = (logs.len() - order.len()) as u64;
+    if empty > 0 {
+        text.push_str(&format!("{:>10}  in {}\n", 0, count(empty, "file", "files")));
+    }
+}
+
+fn state(text: &mut String, logs: &[Log], skipped: u64) {
+    let failed = logs.iter().filter(|log| log.has(Level::Failure)).count() as u64;
+    if failed > 0 {
+        text.push_str("\nNOT READ, or not to the end:\n");
+        sentences(text, logs, Level::Failure);
+    }
+    let damaged = logs.iter().filter(|log| log.has(Level::Damage)).count() as u64;
+    if damaged > 0 {
+        text.push_str(&format!(
+            "\nDAMAGE in {}. Events can be missing or changed there:\n",
+            count(damaged, "file", "files")
+        ));
+        sentences(text, logs, Level::Damage);
+    } else if logs.len() as u64 > failed {
+        text.push_str("\nNo damage: each event that the logs hold was read. ");
+        text.push_str("Events that somebody removed with care leave no trace here.\n");
+    }
+    notes(text, logs, skipped);
+}
+
+/// The first screen.
+pub fn screen(logs: &[Log], skipped: u64, given: &[String]) -> String {
+    let mut text = total(logs);
+    text.push('\n');
+    table(&mut text, logs);
+    state(&mut text, logs, skipped);
+    if logs.iter().any(|log| log.events > 0) {
+        let source = match given {
+            [one] => argument(one),
+            _ => "FILE...".to_string(),
+        };
+        text.push_str("\nTo get the events, a JSON object on each line (or --xml):\n");
+        text.push_str(&format!("  evtx --flat {} > events.jsonl\n", source));
+        text.push_str("To see what each byte of the files is. Look for the word DAMAGE:\n");
+        text.push_str(&format!("  evtx --account {} 2> account.txt\n", source));
+    }
+    text
+}
+
+/// The same after the events were written, on the other stream.
+pub fn digest(logs: &[Log], skipped: u64) -> String {
+    let mut text = total(logs);
+    text.push('\n');
+    let marked: u64 = logs.iter().map(|log| log.marked).sum();
+    if marked > 0 {
+        text.push_str(&format!("{} partial\n", count(marked, "event is marked", "events are marked")));
+    }
+    state(&mut text, logs, skipped);
+    text
+}

@@ -9,10 +9,50 @@ pub fn string(out: &mut Vec<u8>, text: &str) {
     out.push(34);
 }
 
+// Characters that are harmless in a file and not on a screen: DEL and the C1
+// controls steer a terminal, U+200E, U+200F, U+202A to U+202E and U+2066 to
+// U+2069 change the order of a line, U+2028 and U+2029 end it for some readers.
+fn steers(b: &[u8]) -> Option<(usize, u32)> {
+    match *b {
+        [0x7f, ..] => Some((1, 0x7f)),
+        [0xc2, c @ 0x80..=0x9f, ..] => Some((2, c as u32)),
+        [0xe2, 0x80, c @ (0x8e | 0x8f | 0xa8..=0xae), ..] => Some((3, 0x2000 + c as u32 - 0x80)),
+        [0xe2, 0x81, c @ 0xa6..=0xa9, ..] => Some((3, 0x2040 + c as u32 - 0x80)),
+        _ => None,
+    }
+}
+
+/// The line with these characters written as escapes of JSON or XML. A
+/// parser reads the same text. They stand only in text and in attribute
+/// values, since no XML name can have them.
+pub fn quiet(line: &mut Vec<u8>, xml: bool) {
+    let Some(start) = (0..line.len()).find(|&i| steers(&line[i..]).is_some()) else {
+        return;
+    };
+    let mut other = line[..start].to_vec();
+    let mut i = start;
+    while i < line.len() {
+        if let Some((size, code)) = steers(&line[i..]) {
+            let text = if xml {
+                format!("&#x{:X};", code)
+            } else {
+                format!("\\u{:04X}", code)
+            };
+            other.extend_from_slice(text.as_bytes());
+            i += size;
+        } else {
+            other.push(line[i]);
+            i += 1;
+        }
+    }
+    *line = other;
+}
+
 #[derive(Clone, Copy)]
 pub enum Format {
     Xml,
     Json,
+    Flat,
     Sigma,
 }
 
@@ -27,8 +67,9 @@ pub fn record(
     partial: bool,
 ) -> Result<(), &'static str> {
     out.clear();
-    if matches!(mode, Format::Sigma) {
-        crate::sigma::record(out, file, offset, id, written, tree)?;
+    if matches!(mode, Format::Sigma | Format::Flat) {
+        let strict = matches!(mode, Format::Sigma);
+        crate::sigma::record(out, file, offset, id, written, tree, strict, partial)?;
     } else if matches!(mode, Format::Xml) {
         if binxml::line(out, tree, partial) {
             return Ok(());

@@ -1,3 +1,4 @@
+use crate::account::Level::{Damage, Info};
 use crate::{Account, wide, word};
 use std::io;
 
@@ -53,6 +54,9 @@ fn tables(b: &[u8], end: usize) -> Result<(), binxml::Fault> {
     Ok(())
 }
 
+// What has to agree across chunks. Windows writes the file header only now
+// and then. In a log that was copied while it was open (dirty), the header is
+// older than the chunks, and that alone is no damage.
 #[derive(Default)]
 pub struct Sequence {
     first: u64,
@@ -61,6 +65,10 @@ pub struct Sequence {
     next_id: u64,
     previous: Option<u64>,
     initial: Option<u64>,
+    newest: Option<u64>,
+    beyond: bool,
+    seams: usize,
+    dirty: bool,
     no_crc: bool,
 }
 
@@ -73,26 +81,28 @@ impl Sequence {
         self.last = wide(b, 16);
         self.next_id = wide(b, 24);
         self.count = u16::from_le_bytes([b[42], b[43]]) as u64;
+        let flags = word(b, 120);
+        self.dirty = flags & 1 != 0;
+        self.no_crc = flags & 4 != 0;
         if self.count > (size - 4096) / 65536 {
-            a.note(file, 42, "missing declared chunks", true)?;
+            a.note(file, 42, "missing declared chunks", Damage)?;
         }
         if self.count > 0
             && (self.first >= self.count
                 || self.last >= self.count
                 || (self.last + 1) % self.count != self.first)
         {
-            a.note(file, 8, "inconsistent chunk numbers", true)?;
+            let level = if self.dirty { Info } else { Damage };
+            a.note(file, 8, "inconsistent chunk numbers", level)?;
         }
-        let flags = word(b, 120);
-        if flags & 1 != 0 {
-            a.note(file, 120, "dirty file header", false)?;
+        if self.dirty {
+            a.note(file, 120, "dirty file header", Info)?;
         }
         if flags & !7 != 0 {
-            a.note(file, 120, "unknown file flags", true)?;
+            a.note(file, 120, "unknown file flags", Info)?;
         }
-        self.no_crc = flags & 4 != 0;
         if self.no_crc {
-            a.note(file, 120, "file declares no CRC", false)?;
+            a.note(file, 120, "file declares no CRC", Info)?;
         }
         Ok(())
     }
@@ -109,22 +119,24 @@ impl Sequence {
         let previous = self.previous.take();
         if b.len() < 512 || &b[..8] != b"ElfChnk\0" {
             if index < self.count && b.len() == 65536 && spans[0].2 == framing::ZERO {
-                a.note(file, base, "declared chunk is empty", true)?;
+                a.note(file, base, "declared chunk is empty", Damage)?;
             }
             return Ok(());
         }
         if index >= self.count {
-            a.note(file, base, "chunk beyond declared count", true)?;
+            // The events are read all the same.
+            a.note(file, base, "chunk beyond declared count", Info)?;
+            self.beyond = true;
         }
         let flags = word(b, 120);
         if flags & !7 != 0 {
-            a.note(file, base + 120, "unknown chunk flags", true)?;
+            a.note(file, base + 120, "unknown chunk flags", Info)?;
         }
         if flags & 4 != 0 {
-            a.note(file, base + 120, "chunk declares no CRC", false)?;
+            a.note(file, base + 120, "chunk declares no CRC", Info)?;
         }
         if (flags & 4 != 0) != self.no_crc {
-            a.note(file, base + 120, "CRC flags disagree", true)?;
+            a.note(file, base + 120, "CRC flags disagree", Damage)?;
         }
         let free = word(b, 48) as usize;
         if free < 512 || free > b.len() {
@@ -135,15 +147,16 @@ impl Sequence {
         if spans[0].2 == framing::CHUNK_CRC
             && !framing::feed(0xffffffff, &b[512..free]) != word(b, 52)
         {
-            a.note(file, base + 52, "record data CRC", true)?;
+            a.note(file, base + 52, "record data CRC", Damage)?;
         }
+        // Windows looks names and templates up here. This reader doesn't.
         if let Err((at, message)) = tables(b, free) {
-            a.note(file, base + at as u64, message, true)?;
+            a.note(file, base + at as u64, message, Info)?;
         }
         let last = word(b, 44) as usize;
         if free == 512 {
             if last != 0 {
-                a.note(file, base + 44, "last record in empty chunk", true)?;
+                a.note(file, base + 44, "last record in empty chunk", Damage)?;
             }
             return Ok(());
         }
@@ -153,25 +166,35 @@ impl Sequence {
         let last_id = wide(b, 32);
         if first_num > last_num || first_id > last_id || last_num - first_num != last_id - first_id
         {
-            a.note(file, base + 8, "inconsistent number and ID ranges", true)?;
+            a.note(file, base + 8, "inconsistent number and ID ranges", Damage)?;
         }
         if index == 0 {
             self.initial = Some(first_num);
         }
-        if index != self.first {
-            if let Some(n) = previous {
-                if n.checked_add(1) != Some(first_num) {
-                    a.note(file, base + 8, "chunk out of sequence", true)?;
+        // A log of a fixed size goes round: once in a file, the newest chunk
+        // stands before the oldest. A clean header says where.
+        if let Some(n) = previous {
+            if n.checked_add(1) != Some(first_num) {
+                let round = first_num <= n && self.seams == 0;
+                if round && index == self.first {
+                    self.seams += 1;
+                } else if round && self.dirty {
+                    self.seams += 1;
+                    a.note(file, base + 8, "oldest chunk follows the newest", Info)?;
+                } else {
+                    a.note(file, base + 8, "chunk out of sequence", Damage)?;
                 }
             }
         }
-        if index + 1 == self.count && self.first > 0 && last_num.checked_add(1) != self.initial {
-            a.note(file, base + 16, "broken circular sequence", true)?;
+        if index + 1 == self.count
+            && self.first > 0
+            && last_num.checked_add(1) != self.initial
+            && (self.seams > 0 || !self.dirty)
+        {
+            a.note(file, base + 16, "broken circular sequence", Damage)?;
         }
         self.previous = Some(last_num);
-        if index == self.last && last_id.checked_add(1) != Some(self.next_id) {
-            a.note(file, 24, "next record ID disagrees with last chunk", true)?;
-        }
+        self.newest = Some(self.newest.map_or(last_id, |n| n.max(last_id)));
         let mut next = Some(first_id);
         let mut last_start = 0;
         let mut last_seen = None;
@@ -184,34 +207,46 @@ impl Sequence {
             if label == framing::CANDIDATE {
                 let id = wide(b, start + 8);
                 if !mismatch && next.is_some() && next != Some(id) {
-                    a.note(
-                        file,
-                        base + start as u64 + 8,
-                        "record ID out of sequence",
-                        true,
-                    )?;
+                    let at = base + start as u64 + 8;
+                    a.note(file, at, "record ID out of sequence", Damage)?;
                     mismatch = true;
                 }
                 next = id.checked_add(1);
                 last_seen = Some(id);
             } else {
                 if end < free && matches!(label, framing::BAD_SIZE | framing::SIZE_COPY) {
-                    a.note(
-                        file,
-                        base + end as u64,
-                        "framing resumed from live suffix",
-                        false,
-                    )?;
+                    let at = base + end as u64;
+                    a.note(file, at, "framing resumed from live suffix", Info)?;
                 }
                 next = None;
                 last_seen = None;
             }
         }
         if last_start != last {
-            a.note(file, base + 44, "last record offset", true)?;
+            a.note(file, base + 44, "last record offset", Damage)?;
         }
         if last_seen != Some(last_id) {
-            a.note(file, base + 32, "last record ID", true)?;
+            a.note(file, base + 32, "last record ID", Damage)?;
+        }
+        Ok(())
+    }
+
+    /// The header names the ID that the next record would get. A header that
+    /// is behind its records is old. One that is ahead of them has seen
+    /// records that are gone.
+    pub fn finish(&mut self, a: &mut Account, file: &str) -> io::Result<()> {
+        let Some(newest) = self.newest else {
+            return Ok(());
+        };
+        if self.next_id > newest.saturating_add(1) {
+            a.note(file, 24, "records after the last one are gone", Damage)?;
+        } else if self.next_id <= newest {
+            let level = if self.dirty || self.beyond {
+                Info
+            } else {
+                Damage
+            };
+            a.note(file, 24, "next record ID is behind the records", level)?;
         }
         Ok(())
     }

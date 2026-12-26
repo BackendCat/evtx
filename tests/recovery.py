@@ -21,7 +21,7 @@ cases = {
     ],
     'post-Security': [(73608, 104, 74280, '<EventRecordID>104<')],
     types: [
-        (14104, 15, 14463, 'x_______\x7fy'),
+        (14104, 15, 14463, 'x_______&#x7F;y'),
         (15648, 19, 16023, 'a_b'),
         (16040, 20, 16413, 'a_b'),
         (16424, 21, 16787, 'a__b'),
@@ -44,7 +44,7 @@ def check(binary, directory):
         path, = directory.rglob(name + '.evtx')
         child = subprocess.run([binary, '--xml', '--account-json', path],
                                capture_output=True, timeout=30)
-        assert child.returncode == 1
+        assert child.returncode == (0 if name in (types, 'security') else 1)
         spans = [s for s in map(json.loads, child.stderr.splitlines()) if s['kind'] == 'partial']
         lines = [line for line in child.stdout.splitlines() if line.startswith(b'<!-- partial -->')]
         for (start, number, at, text), span, line in zip(rows, spans, lines, strict=True):

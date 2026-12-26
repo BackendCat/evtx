@@ -26,7 +26,8 @@ def sweep(log, mode, count):
                     assert os.pwrite(fd, bytes([log[4096+i] ^ 1]), 4096+i) == 1
             files = {f'/proc/self/fd/{fd}': n for fd, n in batch.items()}
             accounts, bad, _ = check(files, xml=True, descriptors=tuple(batch))
-            assert bad == files.keys()
+            if mode == 'cut':
+                assert bad == files.keys()
             for i, path in enumerate(files, base):
                 rows = accounts[path]
                 records[sum(x['kind'] in ('record', 'partial') for x in rows)] += 1

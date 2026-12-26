@@ -24,9 +24,9 @@ def run(path, mode, affinity, out=subprocess.PIPE, err=subprocess.PIPE):
 
 
 def compare(path):
-    for mode in ['--xml', '--jsonl', '--sigma']:
+    for mode in ['--xml', '--jsonl', '--flat', '--sigma']:
         baseline = run(path, mode, {min(cpus)})
-        assert baseline[0] in (0, 1)
+        assert baseline[0] in (0, 1), baseline[2][-300:]
         assert run(path, mode, cpus) == baseline, (path, mode)
 
 
@@ -49,9 +49,9 @@ assert code == 1 and len(lines) == 104
 assert len(lines[0]) > 512 * 1024 and lines[7].startswith(b'<!-- partial -->')
 assert json.loads(account.splitlines()[-1])['end'] == str(path.stat().st_size)
 with open('/dev/full', 'wb') as full:
-    assert run(path, '--xml', cpus, err=full)[0] == 1
+    assert run(path, '--xml', cpus, err=full)[0] == 2
     code, _, account = run(path, '--xml', cpus, out=full)
-    assert code == 1 and b'output failure' in account
+    assert code == 2 and b'output failure' in account
     assert json.loads(account.splitlines()[-1])['end'] == str(path.stat().st_size)
 print('ordered queue, oversized batch, torn frame, short chunk and failed sinks passed')
 if len(sys.argv) > 2:

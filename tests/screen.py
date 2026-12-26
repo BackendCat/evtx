@@ -1,0 +1,139 @@
+"""The first screen, folders, status, and names and texts that attack a terminal."""
+
+import json
+import os
+from pathlib import Path
+from struct import pack, pack_into
+import subprocess
+import sys
+import unicodedata
+
+import fixture as fx
+from values import log, wide
+
+PROGRAM = str(Path(sys.argv[1]).resolve())
+
+
+def run(*arguments, status=0, **more):
+    child = subprocess.run([PROGRAM, *arguments], capture_output=True, timeout=30, **more)
+    assert child.returncode == status, (arguments, child.returncode, child.stderr[-500:])
+    return child.stdout.decode(), child.stderr.decode()
+
+
+def header(log, at, form, value):
+    pack_into(form, log, at, value)
+    pack_into('<I', log, 124, fx.crc32(log[:120]))
+    return log
+
+
+def folders():
+    good = bytes(fx.header() + fx.chunk())
+    top = Path('logs')
+    (top / 'below').mkdir(parents=True)
+    (top / 'a.evtx').write_bytes(good)
+    (top / 'below' / 'B.EVTX').write_bytes(good)
+    (top / 'notes.txt').write_text('no log')
+    (top / 'below' / 'round').symlink_to('..')
+    screen, account = run('logs')
+    assert '4 events in 2 files' in screen and 'No damage' in screen and not account
+    assert '2 files were skipped' in screen
+    assert 'evtx --flat logs > events.jsonl' in screen
+    # The same call without folders, and the events themselves.
+    assert len(run('--jsonl', 'logs')[0].splitlines()) == 4
+    assert '4 events in 2 files' in run('--flat', 'logs')[1]
+    (top / 'below' / 'cut.evtx').write_bytes(good[:-1])
+    screen, _ = run('logs', status=1)
+    assert 'DAMAGE in 1 file' in screen and 'the end is missing' in screen
+    (top / 'empty').mkdir()
+    assert "no file here ends in .evtx" in run('logs/empty', status=2)[0]
+    (top / 'gone.evtx').symlink_to('nowhere')
+    screen, _ = run('logs', status=2)
+    assert 'NOT READ' in screen and 'DAMAGE in 1 file' in screen
+    if os.getuid() != 0:
+        closed = top / 'closed'
+        closed.mkdir()
+        closed.chmod(0)
+        assert "the folder can't be read" in run('logs', status=2)[0]
+        closed.rmdir()
+
+
+def old_header():
+    """A header behind its records is a note only. One ahead of them is damage."""
+    dirty = header(fx.header(2) + fx.chunk() + fx.chunk(3), 120, '<I', 1)
+    behind = header(header(dirty.copy(), 42, '<H', 1), 24, '<Q', 3)
+    header(behind, 16, '<Q', 0)
+    Path('old.evtx').write_bytes(behind)
+    screen, account = run('--account', 'old.evtx')
+    assert 'No damage' in screen and '4 events' in screen
+    for reason in ('dirty file header', 'chunk beyond declared count', 'next record ID is behind'):
+        assert reason in account
+    Path('ahead.evtx').write_bytes(header(dirty.copy(), 24, '<Q', 9))
+    assert 'the newest ones are missing' in run('ahead.evtx', status=1)[0]
+    # The newest chunk in front of the oldest, once, as in a log that went round.
+    turned = header(fx.header(3) + fx.chunk(5) + fx.chunk(1) + fx.chunk(3), 120, '<I', 1)
+    Path('round.evtx').write_bytes(turned)
+    assert 'went round' in run('round.evtx')[0]
+    twice = header(fx.header(3) + fx.chunk(5) + fx.chunk(3) + fx.chunk(1), 120, '<I', 1)
+    Path('twice.evtx').write_bytes(twice)
+    assert 'the event numbers jump' in run('twice.evtx', status=1)[0]
+    # A repaired value must not hide what is wrong behind it.
+    both = log(1, wide('a\1b'))
+    size = int.from_bytes(both[4612:4616], 'little')
+    Path('repair.evtx').write_bytes(both)
+    assert 'marked partial' in run('repair.evtx')[0]
+    assert '"__partial":"true"' in run('--flat', 'repair.evtx')[0]
+    assert not run('--sigma', 'repair.evtx', status=1)[0]
+    chunk = both[4096:]
+    longer = chunk[512:512 + size - 4] + b'\1' * 32
+    longer += pack('<I', size + 32)
+    pack_into('<I', longer, 4, size + 32)
+    chunk[512:512 + len(longer)] = longer
+    pack_into('<I', chunk, 48, 512 + size + 32)
+    Path('hidden.evtx').write_bytes(both[:4096] + fx.checksums(chunk))
+    assert 'hidden bytes' in run('hidden.evtx', status=1)[0]
+
+
+def steers(text):
+    return [c for c in text if c != '\n' and (unicodedata.category(c) == 'Cc'
+            or '\u200e' <= c <= '\u200f' or '\u2028' <= c <= '\u202e' or '\u2066' <= c <= '\u2069')]
+
+
+def terminal():
+    """All characters of the first plane go through, and none steers the screen."""
+    points = [c for c in range(1, 65534) if not 0xd800 <= c < 0xe000]
+    for first in range(0, len(points), 9000):
+        part = ''.join(map(chr, points[first:first + 9000]))
+        name = 'x\x1b[31m\x9b2J\u202egpj $(id) `id`.evtx'
+        Path(name).write_bytes(log(1, wide(part)))
+        shown = ''.join(c if c >= ' ' or c in '\t\n\r' else '_' for c in part)
+        out, _ = run('--jsonl', name)
+        assert not steers(out)
+        event = json.loads(out)
+        assert event['file'] == name
+        assert event['tree']['children'][0]['children'] == [shown]
+        out, _ = run('--xml', name)
+        assert not steers(out)
+        import xml.etree.ElementTree as ET
+        assert ET.fromstring(out.replace('<!-- partial -->', ''))[0].text == shown
+        out, account = run('--account', name)
+        assert not steers(out) and not steers(account)
+        # No command to paste is made from such a name.
+        assert 'evtx --flat FILE... >' in out
+    _, message = run('--\x9b2J', status=2)
+    assert not steers(message)
+
+
+def calls():
+    assert run('--version')[0].startswith('evtx 0.')
+    assert 'usage' in run(status=2)[1]
+    assert 'only one of' in run('--xml', '--flat', 'x', status=2)[1]
+    Path('-x.evtx').write_bytes(fx.header() + fx.chunk())
+    assert 'evtx --flat -- -x.evtx >' in run('--', '-x.evtx')[0]
+
+
+if __name__ == '__main__':
+    folders()
+    old_header()
+    terminal()
+    calls()
+    print('first screen, folders, old headers and terminal checks passed')

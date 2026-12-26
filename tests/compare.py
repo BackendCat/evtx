@@ -112,7 +112,7 @@ def local(binary, path):
         if span['kind'] in ('record', 'partial'):
             ids.append((int(span['id']), span['kind'] == 'partial'))
     assert end == path.stat().st_size
-    assert child.returncode == int(any(r['kind'] in ('error','unreadable','partial') for r in rows))
+    assert child.returncode == int(any(r.get('damage') for r in rows))
     for (key, partial), line in zip(ids, output.splitlines(), strict=True):
         assert line.startswith(b'<!-- partial -->') == partial
         fingerprint = digest(line)

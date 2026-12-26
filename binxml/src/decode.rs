@@ -7,25 +7,47 @@ use crate::{Element, Fault, Node, Read, value};
 pub struct Chunk<'a> {
     bytes: &'a [u8],
     names: Vec<Option<(usize, String)>>,
+    work: usize,
+    tokens: usize,
 }
+
+/// One event. A `fault` means that bytes are lost or left over. A `repair`
+/// means that all bytes were read, and one value can't be written as it is.
+#[derive(Drop)]
+pub struct Decoded {
+    pub root: Element,
+    pub fault: Option<Fault>,
+    pub repair: Option<Fault>,
+}
+
+// What one record may cost, and what all records of a chunk may cost
+// together. Without the second, 64 KiB of small records that repeat a
+// long template turn into hundreds of megabytes.
+const RECORD_WORK: usize = 2097152;
+const RECORD_TOKENS: usize = 65536;
+const CHUNK_WORK: usize = 4 * RECORD_WORK;
+const CHUNK_TOKENS: usize = 8 * RECORD_TOKENS;
 
 impl<'a> Chunk<'a> {
     pub fn new(bytes: &'a [u8]) -> Self {
         Self {
             bytes,
             names: vec![None; 256],
+            work: CHUNK_WORK,
+            tokens: CHUNK_TOKENS,
         }
     }
 
+    /// Only an event that is whole and needs no repair.
     pub fn decode(&mut self, start: usize, end: usize) -> Read<Element> {
-        let (root, fault) = self.read(start, end, false)?;
-        match fault {
+        let event = self.read(start, end, false)?;
+        match event.fault.or(event.repair) {
             Some(problem) => Err(problem),
-            None => Ok(root),
+            None => Ok(event.root),
         }
     }
 
-    pub fn read(&mut self, start: usize, end: usize, torn: bool) -> Read<(Element, Option<Fault>)> {
+    pub fn read(&mut self, start: usize, end: usize, torn: bool) -> Read<Decoded> {
         let stream = Cursor::new(self.bytes, start, end)?;
         let mut cut = end;
         if torn {
@@ -46,14 +68,31 @@ impl<'a> Chunk<'a> {
             names: &mut self.names,
             active: Vec::new(),
             scope: crate::names::Scope::new(),
-            work: 2097152,
-            tokens: 65536,
+            repair: None,
+            work: self.work.min(RECORD_WORK),
+            tokens: self.tokens.min(RECORD_TOKENS),
         };
         let mut roots = Vec::new();
-        decoder.fragment(stream, None, &mut roots, 0)?;
+        let (work, tokens) = (decoder.work, decoder.tokens);
+        let done = decoder.fragment(stream, None, &mut roots, 0);
+        self.work -= work - decoder.work;
+        self.tokens -= tokens - decoder.tokens;
+        if let Err((at, reason)) = done {
+            // Say which of the two limits it was.
+            let shared = work < RECORD_WORK || tokens < RECORD_TOKENS;
+            if shared && reason == "expansion budget" {
+                return Err((at, "expansion budget of the chunk"));
+            }
+            return Err((at, reason));
+        }
+        let (fault, repair) = (decoder.fault, decoder.repair);
         if document::root(&roots) {
             if let Some(Node::Element(root)) = roots.pop() {
-                return Ok((root, decoder.fault));
+                return Ok(Decoded {
+                    root,
+                    fault,
+                    repair,
+                });
             }
         }
         Err((start, "expected a single Event"))
@@ -63,6 +102,7 @@ impl<'a> Chunk<'a> {
 struct Decoder<'a> {
     cut: usize,
     fault: Option<Fault>,
+    repair: Option<Fault>,
     names: &'a mut [Option<(usize, String)>],
     active: Vec<usize>,
     scope: crate::names::Scope,
@@ -333,7 +373,7 @@ impl Decoder<'_> {
             Ok(text) => Ok(text),
             Err(fault) => {
                 let text = value::recover(field.kind, c, fault)?;
-                self.fault.get_or_insert(fault);
+                self.repair.get_or_insert(fault);
                 Ok(text)
             }
         }

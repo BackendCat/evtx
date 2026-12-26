@@ -53,6 +53,15 @@ def project(items, error=None):
         return json.loads(result.stdout)
 
 
+def flat(items):
+    project(items, 'duplicate Sigma field')
+    result = subprocess.run([PROGRAM, '--flat', 'projection.evtx'], capture_output=True, timeout=10)
+    assert result.returncode == 0, result.stderr
+    pairs = json.loads(result.stdout, object_pairs_hook=list)
+    assert len(dict(pairs)) == len(pairs)
+    return dict(pairs)
+
+
 def data(name):
     return ('Data', [('Name', name)], literal('value'))
 
@@ -63,6 +72,10 @@ if __name__ == '__main__':
     assert event['Data[1]'] == '' and event['Binary'] == '00FF'
     assert event['EventID'] == 7 and event['EventRecordID'] == '900' and event['__id'] == '1'
     assert event['UserData.Session.@Code'] == '03' and event['UserData.Session.User'] == fx.TEXT
+    # The view for people keeps what the strict one refuses.
+    twice = flat([data('X'), data('X'), data('EventID'), data('__offset')])
+    assert twice['X'] == twice['X#2'] == twice['EventData.EventID'] == 'value'
+    assert twice['EventData.__offset'] == 'value' and twice['EventID'] == 7
     project([data('X'), data('X')], 'duplicate Sigma field')
     project([data('EventID')], 'reserved Sigma field')
     project([data('__offset')], 'reserved Sigma field')

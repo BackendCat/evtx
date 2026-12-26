@@ -1,0 +1,103 @@
+"""Logs that an attacker wrote to cost time or space. Run like damage.py in a private directory."""
+
+import json
+import os
+import resource
+from struct import pack, pack_into
+import subprocess
+import time
+
+from damage import PROGRAM
+import fixture as fx
+from values import element, inline, ref
+
+
+def bomb(first=1):
+    """A chunk of small records. Each repeats 20000 bytes of the one template 90 times."""
+    name = inline('Event', fx.NAME - 4)
+    at = fx.NAME + len(name) - 4 + 1 + 7
+    child = inline('Value', at)
+    text = 'x' * 10000
+    many = element(child, ref() + pack('<BBH', 5, 1, len(text)) + text.encode('utf-16le'))
+    body = fx.FRAGMENT + element(name, many) + b'\0'
+    definition = pack('<II12xI', 0, 1, len(body)) + body
+    records = [fx.record(first, definition, 132, b'a')]
+    size = 512 + len(records[0])
+    while True:
+        item = fx.record(first + len(records), b'', 132, b'a' * 90)
+        if size + len(item) > 65536:
+            break
+        records.append(item)
+        size += len(item)
+    block = bytearray(65536)
+    last = first + len(records) - 1
+    pack_into('<8sQQQQIII', block, 0, b'ElfChnk', first, last, first, last,
+              128, size - len(records[-1]), size)
+    block[512:size] = b''.join(records)
+    return fx.checksums(block), len(records)
+
+
+def small_output():
+    chunks, first = [], 1
+    for _ in range(4):
+        block, count = bomb(first)
+        chunks.append(block)
+        first += count
+    head = fx.header(len(chunks))
+    pack_into('<Q', head, 24, first)
+    pack_into('<I', head, 124, fx.crc32(head[:120]))
+    data = head + b''.join(chunks)
+    with open('bomb.evtx', 'wb') as output:
+        output.write(data)
+    start = time.monotonic()
+    child = subprocess.run([PROGRAM, '--jsonl', '--account-json', 'bomb.evtx'],
+                           capture_output=True, timeout=60)
+    took = time.monotonic() - start
+    # Before there was a limit for a chunk, this gave 1.1 GB.
+    assert len(child.stdout) < 100 * len(data) and child.returncode == 1
+    assert child.stderr.count(b'expansion budget of the chunk') > 1000
+    print(len(data), 'bytes in,', len(child.stdout), 'out,', round(took, 2), 's')
+
+
+def four_gigabytes():
+    """A sparse log above 4 GiB. It takes no space, and offsets need 33 bits."""
+    limit, _ = resource.getrlimit(resource.RLIMIT_FSIZE)
+    count = 65537
+    if limit != resource.RLIM_INFINITY and limit < 4096 + count * 65536:
+        count = (limit - 4096) // 65536
+        print('ulimit -f is too low for 4 GiB: OFFSETS ABOVE 32 BITS ARE NOT TESTED')
+    size = 4096 + count * 65536
+    fd = os.memfd_create('large')
+    os.ftruncate(fd, size)
+    os.pwrite(fd, fx.header(min(count, 65535)), 0)
+    os.pwrite(fd, fx.chunk(), 4096)
+    os.pwrite(fd, fx.chunk(3), size - 65536)
+    path = f'/proc/self/fd/{fd}'
+    start = time.monotonic()
+    child = subprocess.Popen([PROGRAM, '--jsonl', path], stdout=subprocess.PIPE,
+                             stderr=subprocess.PIPE, pass_fds=(fd,))
+    out, err = child.communicate(timeout=120)
+    status, used = child.returncode, resource.getrusage(resource.RUSAGE_CHILDREN)
+    offsets = [int(json.loads(line)['offset']) for line in out.splitlines()]
+    assert status == 1 and len(offsets) == 4 and offsets[2] == size - 65536 + 512, (status, err)
+    assert b'should hold events is all zeros' in err and len(err) < 4000
+    print(size, 'bytes read in', round(time.monotonic() - start, 1), 's, at most',
+          used.ru_maxrss // 1024, 'MiB of memory')
+    os.close(fd)
+
+
+def many_faults():
+    """Each chunk is broken. The screen stays short, and memory does too."""
+    data = fx.header(300) + (b'ElfChnk\1' + bytes(65528)) * 300
+    for i in range(50):
+        with open(f'broken{i:02}.evtx', 'wb') as output:
+            output.write(data[:4096 + 65536 * 6])
+    child = subprocess.run([PROGRAM, '.'], capture_output=True, timeout=60, text=True)
+    assert child.returncode == 1 and child.stdout.count('\n') < 60, child.stdout
+    assert 'more findings in' in child.stdout
+
+
+if __name__ == '__main__':
+    small_output()
+    four_gigabytes()
+    many_faults()

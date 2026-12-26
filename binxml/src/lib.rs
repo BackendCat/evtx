@@ -2,7 +2,7 @@ mod decode;
 mod names;
 pub use names::name_hash;
 mod template;
-pub use decode::Chunk;
+pub use decode::{Chunk, Decoded};
 pub use value::filetime;
 mod cursor;
 mod value;

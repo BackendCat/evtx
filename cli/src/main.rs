@@ -1,6 +1,9 @@
 mod account;
 mod batch;
 mod check;
+mod explain;
+mod files;
+mod overview;
 mod render;
 mod sigma;
 use batch::CHUNK;
@@ -9,11 +12,30 @@ use std::collections::VecDeque;
 use std::sync::{Mutex, mpsc};
 use std::thread;
 
-use account::Account;
+use account::Level::{Damage, Failure};
+use account::{Account, Listing};
 use std::fs::{self, File};
 use std::io::{self, BufWriter, Read, Stdout, Write};
 
-const USAGE: &str = "usage: evtx [--xml|--jsonl|--sigma] [--account-json] [--] FILE...\n";
+pub const VERSION: &str = "0.1.0";
+
+const USAGE: &str = "usage: evtx [OPTION...] FILE|FOLDER...
+
+Reads Windows event logs (.evtx). In a folder it takes every .evtx file, also
+in folders below. Without an option it says what is there and what is damaged.
+
+  --flat           write the events as JSON, one on each line, a field for each value
+  --jsonl          write them as JSON trees that keep the order of everything
+  --xml            write them as XML, one document on each line
+  --sigma          write flat JSON for a program that checks Sigma rules
+  --account        say on stderr what each byte of the files is
+  --account-json   the same, one JSON object on each line
+  --version        print the version
+  --help           print this
+
+Status 0: each event was read. 1: damage, events can be missing or changed.
+2: the call is wrong, or a file could not be read or the output not written.
+";
 
 fn word(b: &[u8], i: usize) -> u32 {
     u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]])
@@ -24,6 +46,9 @@ fn wide(b: &[u8], i: usize) -> u64 {
 }
 
 struct Dump {
+    // False if only the overview was asked for. The events are unpacked all
+    // the same, so that it finds what a dump would find.
+    events: bool,
     account: Account,
     output: BufWriter<Stdout>,
     output_failed: bool,
@@ -32,17 +57,25 @@ struct Dump {
 }
 
 impl Dump {
+    fn wanted(&self) -> bool {
+        self.events && !self.output_failed
+    }
+
     // Losing the event sink must not truncate an independent account.
     // A buffered write can include bytes from earlier records.
     fn output_error(&mut self, file: &str) -> io::Result<()> {
         self.output_failed = true;
         self.account
-            .note(file, 0, "event output failure, stream incomplete", true)
+            .note(file, 0, "event output failure, stream incomplete", Failure)
     }
 
     fn publish(&mut self, file: &str, base: u64, b: &[u8], event: batch::Event) -> io::Result<()> {
         let (start, end, label) = event.span;
-        let partial = event.length != 0 && event.fault.is_some();
+        let written = event.length != 0;
+        let partial = (written && event.fault.is_some()).then_some(event.repaired);
+        if written {
+            self.account.event(event.time, partial.is_some());
+        }
         self.account.span(
             file,
             b,
@@ -60,7 +93,7 @@ impl Dump {
                 (event.limit, end, label),
                 None,
                 Some((event.limit, "gap after torn frame")),
-                false,
+                None,
             )?;
         }
         Ok(())
@@ -80,7 +113,7 @@ impl Dump {
             for span in batch.spans {
                 let event =
                     batch::decode(self.mode, file, base, b, &mut chunk, span, &mut self.line);
-                if !self.output_failed && self.output.write_all(&self.line[..event.length]).is_err()
+                if self.wanted() && self.output.write_all(&self.line[..event.length]).is_err()
                 {
                     self.output_error(file)?;
                 }
@@ -90,7 +123,7 @@ impl Dump {
             let mut pos = 0;
             for event in batch.events {
                 let end = pos + event.length;
-                if !self.output_failed && self.output.write_all(&batch.bytes[pos..end]).is_err() {
+                if self.wanted() && self.output.write_all(&batch.bytes[pos..end]).is_err() {
                     self.output_error(file)?;
                 }
                 self.publish(file, base, b, event)?;
@@ -128,7 +161,7 @@ impl Dump {
                 sequence.header(&mut self.account, path, size, block)?;
                 for span in framing::header(block) {
                     self.account
-                        .span(path, block, base, span, None, None, false)?;
+                        .span(path, block, base, span, None, None, None)?;
                 }
             } else if let Some(sender) = &jobs {
                 let (tx, rx) = mpsc::channel();
@@ -136,14 +169,14 @@ impl Dump {
                 if sender.send((base, bytes, tx)).is_err() {
                     return self
                         .account
-                        .note(path, base, "chunk worker unavailable", true);
+                        .note(path, base, "chunk worker unavailable", Failure);
                 }
                 pending.push_back(rx);
                 bytes = if pending.len() >= window {
                     let Ok((at, block, ready)) = pending.pop_front().unwrap().recv() else {
                         return self
                             .account
-                            .note(path, base, "chunk worker disconnected", true);
+                            .note(path, base, "chunk worker disconnected", Failure);
                     };
                     self.chunk(&mut sequence, path, at, &block, ready)?;
                     block
@@ -169,36 +202,39 @@ impl Dump {
             let Ok((at, block, ready)) = rx.recv() else {
                 return self
                     .account
-                    .note(path, base, "chunk worker disconnected", true);
+                    .note(path, base, "chunk worker disconnected", Failure);
             };
             self.chunk(&mut sequence, path, at, &block, ready)?;
         }
+        sequence.finish(&mut self.account, path)?;
+        self.account.end(path, base)?;
         if base < size {
-            return self.account.note(path, base, "incomplete read", true);
+            return self.account.note(path, base, "incomplete read", Failure);
         }
         if !matches!(input.read(&mut bytes[..1]), Ok(0)) {
             self.account.note(
                 path,
                 base,
                 "unexpected data or read error after file size",
-                true,
+                Failure,
             )?;
         }
         Ok(())
     }
 
     fn file(&mut self, path: &str) -> io::Result<()> {
+        self.account.begin(path);
         let size = match fs::metadata(path) {
             Ok(m) if m.is_file() => m.len(),
-            Ok(_) => return self.account.note(path, 0, "expected a regular file", true),
-            Err(_) => return self.account.note(path, 0, "cannot stat file", true),
+            Ok(_) => return self.account.note(path, 0, "expected a regular file", Failure),
+            Err(_) => return self.account.note(path, 0, "cannot stat file", Failure),
         };
         let mut input = match File::open(path) {
             Ok(f) => f,
-            Err(_) => return self.account.note(path, 0, "cannot open file", true),
+            Err(_) => return self.account.note(path, 0, "cannot open file", Failure),
         };
         if size == 0 {
-            return self.account.note(path, 0, "missing file header", true);
+            return self.account.note(path, 0, "missing file header", Damage);
         }
         let lanes = if size <= 4096 + 4 * CHUNK as u64 {
             1
@@ -231,62 +267,119 @@ impl Dump {
     }
 }
 
-fn run() -> io::Result<bool> {
+fn refuse(why: &str) -> io::Result<u8> {
+    let mut text = Vec::new();
+    if !why.is_empty() {
+        text.extend_from_slice(b"evtx: ");
+        text.extend_from_slice(why.as_bytes());
+        render::quiet(&mut text, false);
+        text.extend_from_slice(b"\n\n");
+    }
+    text.extend_from_slice(USAGE.as_bytes());
+    io::stderr().write_all(&text)?;
+    Ok(2)
+}
+
+fn run() -> io::Result<u8> {
     let mut dump = Dump {
+        events: false,
         output_failed: false,
         mode: Format::Json,
         line: Vec::new(),
         account: Account::new(),
         output: BufWriter::new(io::stdout()),
     };
+    let mut given: Vec<String> = Vec::new();
+    let mut found = files::Found::default();
     let mut options = true;
-    let mut found = false;
     for arg in std::env::args_os().skip(1) {
         let Some(path) = arg.as_os_str().to_str() else {
-            found = true;
-            options = false;
-            dump.account.note("", 0, "path is not UTF-8", true)?;
+            given.push(String::from_utf8_lossy(arg.as_os_str().as_bytes()).to_string());
+            found.fail(&given[given.len() - 1], "path is not UTF-8");
             continue;
         };
-        if options && path.starts_with('-') {
+        if options && path.starts_with("-") {
+            let format = match path {
+                "--xml" => Some(Format::Xml),
+                "--jsonl" => Some(Format::Json),
+                "--flat" => Some(Format::Flat),
+                "--sigma" => Some(Format::Sigma),
+                _ => None,
+            };
+            if let Some(format) = format {
+                if dump.events {
+                    return refuse("only one of --flat, --jsonl, --xml and --sigma can be given");
+                }
+                dump.events = true;
+                dump.mode = format;
+                continue;
+            }
             match path {
-                "--xml" => dump.mode = Format::Xml,
-                "--jsonl" => dump.mode = Format::Json,
-                "--sigma" => dump.mode = Format::Sigma,
-                "--account-json" => dump.account.json = true,
+                "--account" => dump.account.listing = Listing::Text,
+                "--account-json" => dump.account.listing = Listing::Json,
                 "--" => options = false,
                 "--help" | "-h" => {
                     io::stdout().write_all(USAGE.as_bytes())?;
-                    return Ok(true);
+                    return Ok(0);
                 }
-                _ => {
-                    io::stderr().write_all(USAGE.as_bytes())?;
-                    return Ok(false);
+                "--version" | "-V" => {
+                    io::stdout().write_all(format!("evtx {}\n", VERSION).as_bytes())?;
+                    return Ok(0);
                 }
+                _ => return refuse(&format!("there is no option {:?}", path)),
             }
             continue;
         }
-        found = true;
-        options = false;
+        given.push(path.to_string());
+        found.add(path);
+    }
+    if given.is_empty() {
+        return refuse("");
+    }
+    for (path, problem) in &found.files {
+        if let Some(why) = problem {
+            dump.account.begin(path);
+            dump.account.note(path, 0, why, Failure)?;
+            continue;
+        }
+        // Without a listing nobody reads on when the events can't be written.
+        if dump.output_failed && dump.account.listing == Listing::Off {
+            break;
+        }
         dump.file(path)?;
-        if !dump.output_failed && dump.output.flush().is_err() {
+        if dump.wanted() && dump.output.flush().is_err() {
             dump.output_error(path)?;
         }
     }
-    if !found {
-        io::stderr().write_all(USAGE.as_bytes())?;
+    let logs = &dump.account.logs;
+    if dump.events {
+        if dump.account.listing == Listing::Off {
+            let text = overview::digest(logs, found.skipped);
+            dump.account.say(text.as_bytes())?;
+        }
+    } else {
+        let text = overview::screen(logs, found.skipped, &given);
+        if dump.output.write_all(text.as_bytes()).is_err() || dump.output.flush().is_err() {
+            dump.account.failed = true;
+        }
     }
     dump.account.flush()?;
-    Ok(found && !dump.account.damaged)
+    Ok(if dump.account.failed {
+        2
+    } else {
+        dump.account.damaged as u8
+    })
 }
 
 fn main() {
-    match run() {
-        Ok(true) => (),
-        Ok(false) => std::process::exit(1),
+    let status = match run() {
+        Ok(status) => status,
         Err(_) => {
             let _ = io::stderr().write_all(b"{\"kind\":\"error\",\"reason\":\"output failure\"}\n");
-            std::process::exit(1);
+            2
         }
+    };
+    if status != 0 {
+        std::process::exit(status as i32);
     }
 }

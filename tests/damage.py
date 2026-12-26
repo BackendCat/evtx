@@ -16,7 +16,6 @@ BLOCK = fx.chunk()
 LOG = fx.header() + BLOCK
 LAST = unpack_from('<I', BLOCK, 44)[0]
 FREE = unpack_from('<I', BLOCK, 48)[0]
-BAD = {'error', 'unreadable', 'partial'}
 
 
 def check(files, xml=False, descriptors=()):
@@ -31,8 +30,10 @@ def check(files, xml=False, descriptors=()):
         row = json.loads(data)
         path = row['file']
         accounts[path].append(row)
-        if row['kind'] in BAD:
+        if row.get('damage'):
             bad.add(path)
+            assert row['kind'] in ('error', 'unreadable', 'partial'), row
+        if row['kind'] in ('error', 'unreadable', 'unused', 'partial', 'info'):
             assert row['reason'] and 0 <= int(row['at']) <= files[path], row
         if 'start' in row:
             assert ends[path] == int(row['start']) < int(row['end']), row
@@ -52,11 +53,13 @@ def check(files, xml=False, descriptors=()):
     return accounts, bad, [r['tree'] for r in events]
 
 
-def one(data, reason=None, xml=False):
+def one(data, reason=None, xml=False, note=False):
+    """Reads one log. The reason has to be there, as damage or as a note."""
     name = 'hostile"\npath.evtx'
     Path(name).write_bytes(data)
     account, bad, trees = check({name:len(data)}, xml)
-    reasons = [x['reason'] for x in account[name] if x['kind'] in BAD]
+    reasons = [x['reason'] for x in account[name] if 'reason' in x and (note or x.get('damage'))]
+    assert not (note and bad), account[name]
     if reason:
         assert any(reason in s for s in reasons), (reason, reasons)
     else:
@@ -87,15 +90,16 @@ def cases():
     assert len(one(change(LAST-4, pack('<I', 47)), 'size copy')) == 1
     assert len(one(change(LAST+34, pack('<I', LAST+28)), 'template cycle')) == 1
     assert len(one(change(LAST+34, b'\xff'*4), 'template offset')) == 1
-    assert len(one(change(fx.TEMPLATE, pack('<I',fx.TEMPLATE)), 'table cycle')) == 2
-    assert len(one(change(fx.NAME, pack('<I',fx.NAME)), 'table cycle')) == 2
+    assert len(one(change(fx.TEMPLATE, pack('<I',fx.TEMPLATE)), 'table cycle', note=True)) == 2
+    assert len(one(change(fx.NAME, pack('<I',fx.NAME)), 'table cycle', note=True)) == 2
     assert len(one(change(fx.NAME+8, b'<\0'), 'XML name')) == 0
-    assert len(one(change(LAST+46, b'\0\xd8'), 'surrogate')) == 2
-    assert len(one(change(FREE, b'*'), 'nonzero slack')) == 2
+    assert len(one(change(LAST+46, b'\0\xd8'), 'surrogate', note=True)) == 2
+    assert len(one(change(FREE, b'*'), 'nonzero slack', note=True)) == 2
     for i, size in [(8,8), (16,8), (24,8), (32,8), (40,4), (44,4), (48,4),
                     (128,4), (384,4), (516,4), (520,8), (fx.NAME+6,2),
                     (fx.TEMPLATE+20,4), (LAST+38,4), (LAST+42,2)]:
-        one(change(i, b'\xff'*size), ' ')
+        # Offsets 128 and 384 are the lookup tables, which this reader doesn't use.
+        one(change(i, b'\xff'*size), ' ', note=i in (128, 384))
     for i, size in [(8,8), (16,8), (24,8), (32,4), (36,4), (40,2), (42,2)]:
         log = LOG.copy()
         log[i:i+size] = b'\xff'*size
@@ -119,8 +123,14 @@ def exhaustive():
                         output.seek(4096+i)
                         output.write(bytes([BLOCK[i]^1]))
                 sizes[path] = length
-            _, bad, _ = check(sizes)
-            clean.extend(first+i for i,p in enumerate(sizes) if p not in bad)
+            accounts, bad, _ = check(sizes)
+            for i, p in enumerate(sizes, first):
+                # A changed byte behind the last record is no damage, but it is told.
+                told = any('reason' in x for x in accounts[p])
+                flags = 120 <= i < 124
+                assert (p in bad) == told or mode == 'flip' and (i >= FREE or flags)
+                if not told:
+                    clean.append(i)
         print(mode, limit, 'without error', len(clean), clean[:10], flush=True)
         # Chunk flag bit 0 is outside the CRC and both states occur.
         assert clean == ([] if mode=='cut' else [120])

@@ -23,8 +23,9 @@ def read(binary, mode, path):
     for line in child.stderr.splitlines():
         span = json.loads(line, object_pairs_hook=unique)
         assert span['file'] == path.name
-        if span['kind'] in ('unreadable', 'error', 'partial'):
+        if span.get('damage'):
             errors[span['reason']] += 1
+        if 'reason' in span:
             assert 0 <= int(span['at']) <= len(raw)
         if 'start' not in span:
             continue
@@ -32,6 +33,11 @@ def read(binary, mode, path):
         assert start == int(span['start']) < end
         if span['kind'] == 'zero':
             assert not any(raw[start:end])
+        if span['kind'] == 'unused':
+            assert any(raw[start:end])
+            # Unused bytes never begin in front of the free offset.
+            chunk = 4096 + (start - 4096) // 65536 * 65536
+            assert start >= chunk + int.from_bytes(raw[chunk+48:chunk+52], 'little')
         if span['kind'] in ('record', 'partial'):
             assert raw[start:start+4] == b'**\0\0'
             length = (end-start).to_bytes(4, 'little')
