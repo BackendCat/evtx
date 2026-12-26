@@ -77,10 +77,10 @@ def old_header():
     Path('twice.evtx').write_bytes(twice)
     assert 'the event numbers jump' in run('twice.evtx', status=1)[0]
     # A repaired value must not hide what is wrong behind it.
-    both = log(1, wide('a\1b'))
+    both = log(1, b'a\0\0\xd8b\0')
     size = int.from_bytes(both[4612:4616], 'little')
     Path('repair.evtx').write_bytes(both)
-    assert 'marked partial' in run('repair.evtx')[0]
+    assert 'surrogate' in run('repair.evtx')[0]
     assert '"__partial":"true"' in run('--flat', 'repair.evtx')[0]
     assert not run('--sigma', 'repair.evtx', status=1)[0]
     chunk = both[4096:]
@@ -113,17 +113,24 @@ def steers(text):
 
 def terminal():
     """All characters of the first plane go through, and none steers the screen."""
-    points = [c for c in range(1, 65534) if not 0xd800 <= c < 0xe000]
+    points = [c for c in range(65536) if not 0xd800 <= c < 0xe000]
     for first in range(0, len(points), 9000):
         part = ''.join(map(chr, points[first:first + 9000]))
         name = 'x\x1b[31m\x9b2J\u202egpj $(id) `id`.evtx'
         Path(name).write_bytes(log(1, wide(part)))
-        shown = ''.join(c if c >= ' ' or c in '\t\n\r' else '_' for c in part)
+        shown = ''.join(f'[U+{ord(c):04X}]' if c in '\ufffe\uffff' or c < ' ' and c not in '\t\n\r'
+                        else c for c in part)
         out, _ = run('--jsonl', name)
         assert not steers(out)
         event = json.loads(out)
         assert event['file'] == name
-        assert event['tree']['children'][0]['children'] == [shown]
+        assert event['tree']['children'][0]['children'] == [part]
+        assert 'partial' not in event
+        for mode in ['--flat', '--sigma']:
+            flat, _ = run(mode, name)
+            assert not steers(flat)
+            assert json.loads(flat)['Value'] == part
+            assert '__partial' not in json.loads(flat)
         out, _ = run('--xml', name)
         assert not steers(out)
         import xml.etree.ElementTree as ET

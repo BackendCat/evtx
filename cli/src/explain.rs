@@ -1,13 +1,6 @@
-use crate::account::Level;
-
 /// What a reason means, for somebody who has never seen this format. The
 /// account keeps the short reason. docs/json.md lists both.
-pub fn explain(why: &str, level: Level) -> &'static str {
-    if level != Level::Info {
-        if let Some(text) = value(why) {
-            return text;
-        }
-    }
+pub fn explain(why: &str) -> &'static str {
     match why {
         "dirty file header" | "next record ID is behind the records" => {
             "copied while the log was open, or never closed: its header is older than its events"
@@ -22,7 +15,7 @@ pub fn explain(why: &str, level: Level) -> &'static str {
         "file declares no CRC" | "chunk declares no CRC" => {
             "no checksums: nobody can tell whether bytes were changed"
         }
-        "unknown file flags" | "unknown chunk flags" => "a flag that this program doesn't know",
+        "unknown file flags" | "unknown chunk flags" => "the header has a flag that this program doesn't know",
         "file header padding" => "bytes in a part of the file header that should be empty",
         "framing resumed from live suffix" => "reading went on behind a broken event",
         "table link outside live data"
@@ -35,12 +28,11 @@ pub fn explain(why: &str, level: Level) -> &'static str {
         | "invalid template in table" => {
             "the lookup table of a block is broken. The events were read without it"
         }
-        "illegal XML character"
-        | "unpaired surrogate"
-        | "illegal ANSI control"
-        | "invalid SYSTEMTIME" => {
-            "a value that XML can't hold was replaced. The event is marked partial"
+        "illegal XML character" => {
+            "a character that XML can't hold: its name stands there, as in [U+0001]. JSON has it as it is"
         }
+        "unpaired surrogate" => "unpaired UTF-16 surrogate. U+FFFD stands for it",
+        "invalid SYSTEMTIME" => "invalid date or time. The event shows all eight numbers",
 
         "missing declared chunks" => "the file is shorter than its header says: the end is missing",
         "short chunk" => "the file ends inside a block: the end is missing",
@@ -103,17 +95,5 @@ pub fn explain(why: &str, level: Level) -> &'static str {
             "a fault of this program: please report it"
         }
         _ => "events that can't be unpacked",
-    }
-}
-
-fn value(why: &str) -> Option<&'static str> {
-    match why {
-        "illegal XML character"
-        | "unpaired surrogate"
-        | "illegal ANSI control"
-        | "invalid SYSTEMTIME" => Some(
-            "events with a value that can't be written exactly were left out. --flat has them",
-        ),
-        _ => None,
     }
 }

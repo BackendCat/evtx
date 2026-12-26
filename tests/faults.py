@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Plants faults in the code, one at a time. The proofs have to refuse it, or a test has to find it.
 
 usage: faults.py SAMPLES [NAME...]
@@ -39,7 +40,7 @@ FAULTS = [
     ('hidden bytes behind an event are not told', 'binxml/src/decode.rs',
      '                        self.fault.get_or_insert(fault);\n', '', CLI, 'screen.py'),
     ('a repaired value hides a fault', 'cli/src/batch.rs',
-     'decoded.fault.is_none() && decoded.repair.is_some()', 'decoded.repair.is_some()', CLI, 'screen.py'),
+     'decoded.fault.is_none() && repair.is_some()', 'repair.is_some()', CLI, 'screen.py'),
     ('a gap between two chunks is not told', 'cli/src/check.rs',
      'a.note(file, base + 8, "chunk out of sequence", Damage)?;', '', CLI, 'damage.py'),
     ('unreadable bytes are only a note', 'cli/src/account.rs',

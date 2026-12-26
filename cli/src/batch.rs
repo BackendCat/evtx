@@ -11,7 +11,7 @@ pub struct Event {
     pub limit: usize,
     pub id: Option<u64>,
     pub fault: Option<binxml::Fault>,
-    /// All of the event is there, and a value was changed to fit into XML.
+    /// All of the event is there, and something else stands for one value.
     pub repaired: bool,
     pub length: usize,
     /// To the second, as in 2016-06-29 15:24:34.
@@ -102,38 +102,38 @@ pub fn decode(
 
     let id = wide(b, start + 8);
     event.id = Some(id);
-    let decoded = if matches!(mode, Format::Sigma) {
-        chunk
-            .decode(start + 24, end - 4)
-            .map(|root| binxml::Decoded {
-                root,
-                fault: None,
-                repair: None,
-            })
-    } else {
-        chunk.read(start + 24, event.limit - 4, label == framing::SIZE_COPY)
+    let decoded = match chunk.read(start + 24, event.limit - 4, label == framing::SIZE_COPY) {
+        Ok(decoded) => decoded,
+        Err(problem) => {
+            event.fault = Some(problem);
+            return event;
+        }
     };
-    match decoded {
-        Ok(decoded) => match render::record(
-            line,
-            mode,
-            file,
-            base + start as u64,
-            id,
-            wide(b, start + 16),
-            &decoded.root,
-            decoded.fault.is_some() || decoded.repair.is_some(),
-        ) {
-            Ok(()) => {
-                render::quiet(line, matches!(mode, Format::Xml));
-                event.repaired = decoded.fault.is_none() && decoded.repair.is_some();
-                event.fault = decoded.fault.or(decoded.repair);
-                event.length = line.len();
-                event.time = time(&decoded.root, wide(b, start + 16));
-            }
-            Err(reason) => event.fault = Some((start, reason)),
-        },
-        Err(problem) => event.fault = Some(problem),
+    // JSON holds every character, so only XML has to replace one.
+    let xml = matches!(mode, Format::Xml);
+    let mut repair = decoded.marks.repair;
+    if xml {
+        repair = repair.or(decoded.marks.control);
+    }
+    // Rules must never match a placeholder or a recovered fragment.
+    if matches!(mode, Format::Sigma) {
+        if let Some(problem) = decoded.fault.or(repair) {
+            event.fault = Some(problem);
+            return event;
+        }
+    }
+    let written = wide(b, start + 16);
+    let partial = decoded.fault.is_some() || repair.is_some();
+    let offset = base + start as u64;
+    match render::record(line, mode, file, offset, id, written, &decoded.root, partial) {
+        Ok(()) => {
+            render::quiet(line, xml);
+            event.repaired = decoded.fault.is_none() && repair.is_some();
+            event.fault = decoded.fault.or(repair);
+            event.length = line.len();
+            event.time = time(&decoded.root, written);
+        }
+        Err(reason) => event.fault = Some((start, reason)),
     }
     event
 }

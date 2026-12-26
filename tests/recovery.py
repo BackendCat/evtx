@@ -7,7 +7,7 @@ import sys
 
 hello = 'Microsoft-Windows-HelloForBusiness%4Operational'
 language = 'Microsoft-Windows-LanguagePackSetup%4Operational'
-broken = 'sample_with_a_bad_chunk_magic'
+broken = "sample_with_a_bad_chunk_magic"
 types = 'types'
 
 # Physical start, ID, fault location and surviving text.
@@ -21,13 +21,13 @@ cases = {
     ],
     'post-Security': [(73608, 104, 74280, '<EventRecordID>104<')],
     types: [
-        (14104, 15, 14463, 'x_______&#x7F;y'),
-        (15648, 19, 16023, 'a_b'),
-        (16040, 20, 16413, 'a_b'),
-        (16424, 21, 16787, 'a__b'),
-        (17176, 23, 17539, 'x__y'),
-        (19072, 28, 19595, 'nul_inside'),
-        (22840, 37, 23196, 'A__B'),
+        (14104, 15, 14463, 'x[U+0001][U+0002][U+0008][U+000B][U+000C][U+000E][U+001F]&#x7F;y'),
+        (15648, 19, 16023, 'a\ufffdb'),
+        (16040, 20, 16413, 'a\ufffdb'),
+        (16424, 21, 16787, 'a\ufffd\ufffdb'),
+        (17176, 23, 17539, 'x[U+FFFE][U+FFFF]y'),
+        (19072, 28, 19595, 'nul[U+0000]inside'),
+        (22840, 37, 23196, 'A[U+0001][U+001F]B'),
         (30552, 56, 30917, '[invalid SYSTEMTIME 0 0 0 0 0 0 0 0]'),
         (30944, 57, 31317, '[invalid SYSTEMTIME 2019 13 0 1 0 0 0 0]'),
         (31344, 58, 31717, '[invalid SYSTEMTIME 2019 2 0 30 0 0 0 0]'),
@@ -36,7 +36,7 @@ cases = {
     ],
 }
 for name in ['security', 'security_bad_string_cache']:
-    cases[name] = [(46664, 55, 48533, '>_</Data>')]
+    cases[name] = [(46664, 55, 48533, '>[U+0003]</Data>')]
 
 
 def check(binary, directory):

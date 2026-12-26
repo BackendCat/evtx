@@ -73,6 +73,11 @@ def values():
         if kind != 14:
             node = one(log(kind | 128, value*2), xml=True)[0]
             assert [child.text for child in node] == [expected]*2, kind
+    # A NUL token is a value in its own right, even at the end of CDATA.
+    for token in [b'\x08\0\0', b'\x07\x01\0\0\0']:
+        event = log(0, b'', token)
+        assert one(event)[0]['children'] == ['\0']
+        assert one(event, 'illegal XML character', xml=True, note=True)[0].text == '[U+0000]'
     mixed = one(log(141, pack('<ii', 1, -2)), xml=True)[0]
     assert [n.text for n in mixed] == ['1', '-2']
     assert one(log(0, b''), xml=True)[0][0].text is None

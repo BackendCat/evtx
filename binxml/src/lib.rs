@@ -3,7 +3,7 @@ mod names;
 pub use names::name_hash;
 mod template;
 pub use decode::{Chunk, Decoded};
-pub use value::filetime;
+pub use value::{Marks, filetime};
 mod cursor;
 mod value;
 

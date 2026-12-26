@@ -1,5 +1,6 @@
 use crate::cursor::Cursor;
 use crate::template::{Repetition, Slot, slots};
+use crate::value::Marks;
 use crate::{Element, Fault, Node, Read, value};
 
 // A cached name is valid for one immutable chunk.
@@ -11,13 +12,13 @@ pub struct Chunk<'a> {
     tokens: usize,
 }
 
-/// One event. A `fault` means that bytes are lost or left over. A `repair`
-/// means that all bytes were read, and one value can't be written as it is.
+/// One event. A `fault` means that bytes are lost or left over. The marks
+/// mean that all bytes were read, and what is odd about a value.
 #[derive(Drop)]
 pub struct Decoded {
     pub root: Element,
     pub fault: Option<Fault>,
-    pub repair: Option<Fault>,
+    pub marks: Marks,
 }
 
 // What one record may cost, and what all records of a chunk may cost
@@ -35,15 +36,6 @@ impl<'a> Chunk<'a> {
             names: vec![None; 256],
             work: CHUNK_WORK,
             tokens: CHUNK_TOKENS,
-        }
-    }
-
-    /// Only an event that is whole and needs no repair.
-    pub fn decode(&mut self, start: usize, end: usize) -> Read<Element> {
-        let event = self.read(start, end, false)?;
-        match event.fault.or(event.repair) {
-            Some(problem) => Err(problem),
-            None => Ok(event.root),
         }
     }
 
@@ -68,7 +60,7 @@ impl<'a> Chunk<'a> {
             names: &mut self.names,
             active: Vec::new(),
             scope: crate::names::Scope::new(),
-            repair: None,
+            marks: Marks::default(),
             work: self.work.min(RECORD_WORK),
             tokens: self.tokens.min(RECORD_TOKENS),
         };
@@ -85,13 +77,13 @@ impl<'a> Chunk<'a> {
             }
             return Err((at, reason));
         }
-        let (fault, repair) = (decoder.fault, decoder.repair);
+        let (fault, marks) = (decoder.fault, decoder.marks);
         if document::root(&roots) {
             if let Some(Node::Element(root)) = roots.pop() {
                 return Ok(Decoded {
                     root,
                     fault,
-                    repair,
+                    marks,
                 });
             }
         }
@@ -102,7 +94,7 @@ impl<'a> Chunk<'a> {
 struct Decoder<'a> {
     cut: usize,
     fault: Option<Fault>,
-    repair: Option<Fault>,
+    marks: Marks,
     names: &'a mut [Option<(usize, String)>],
     active: Vec<usize>,
     scope: crate::names::Scope,
@@ -364,19 +356,12 @@ impl Decoder<'_> {
             if c.pos < self.cut && matches!(field.kind, 1 | 2 | 35) {
                 let width = if field.kind == 2 { 1 } else { 2 };
                 c.end = self.cut - (self.cut - c.pos) % width;
-                text = value::recover(field.kind, c, (c.end, "short text"))?;
+                text = value::torn(field.kind, c, &mut self.marks)?;
             }
             text.push_str("[missing]");
             return Ok(text);
         }
-        match value::scalar(field.kind, c) {
-            Ok(text) => Ok(text),
-            Err(fault) => {
-                let text = value::recover(field.kind, c, fault)?;
-                self.repair.get_or_insert(fault);
-                Ok(text)
-            }
-        }
+        value::scalar(field.kind, c, &mut self.marks)
     }
 
     fn literal(&mut self, c: &mut Cursor<'_>, token: u8) -> Read<String> {
@@ -401,18 +386,14 @@ impl Decoder<'_> {
             7 | 71 => {
                 let n = c.short()? as usize * 2;
                 self.charge(c.pos, n)?;
-                value::unicode(c.take(n)?, c.pos - n)
+                value::utf16(c.take(n)?, c.pos - n, &mut self.marks)
             }
             8 | 72 => {
                 // Attribute continuation tokens bypass content() and
                 // can be replayed for every array item.
                 let start = c.pos;
                 self.charge(start, 2)?;
-                let ch = value::unicode(c.take(2)?, start)?;
-                if ch.is_empty() {
-                    return Err((start, "null character reference"));
-                }
-                Ok(ch)
+                value::utf16(c.take(2)?, start, &mut self.marks)
             }
             9 | 73 => match self.name(c)?.as_str() {
                 "amp" => Ok("&".to_string()),

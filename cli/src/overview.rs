@@ -134,12 +134,12 @@ fn sentences(text: &mut String, logs: &[Log], level: Level) {
         // Different reasons often have one meaning. Say it once.
         let mut said: Vec<&str> = Vec::new();
         for f in log.findings.iter().filter(|f| f.level == level) {
-            let meaning = explain(f.why, level);
+            let meaning = explain(f.why);
             if said.contains(&meaning) {
                 continue;
             }
             said.push(meaning);
-            let same = || log.findings.iter().filter(|g| g.level == level && explain(g.why, level) == meaning);
+            let same = || log.findings.iter().filter(|g| g.level == level && explain(g.why) == meaning);
             let places: u64 = same().map(|g| g.places).sum();
             let bytes: u64 = same().map(|g| g.bytes).sum();
             let first = same().map(|g| g.first).min().unwrap_or(0);
@@ -171,7 +171,7 @@ fn notes(text: &mut String, logs: &[Log], skipped: u64) {
     let mut said: Vec<&str> = Vec::new();
     for log in logs {
         for f in log.findings.iter().filter(|f| f.level == Level::Info) {
-            let meaning = explain(f.why, Level::Info);
+            let meaning = explain(f.why);
             if !said.contains(&meaning) {
                 said.push(meaning);
             }
@@ -186,13 +186,13 @@ fn notes(text: &mut String, logs: &[Log], skipped: u64) {
         let of = |log: &Log| -> u64 {
             log.findings
                 .iter()
-                .filter(|f| f.level == Level::Info && explain(f.why, Level::Info) == meaning)
+                .filter(|f| f.level == Level::Info && explain(f.why) == meaning)
                 .map(|f| f.places)
                 .sum()
         };
         let files = logs.iter().filter(|log| of(log) > 0).count() as u64;
         text.push_str(&format!("  {}: {}", count(files, "file", "files"), meaning));
-        if meaning == explain("nonzero slack", Level::Info) {
+        if meaning == explain("nonzero slack") {
             let old: u64 = logs.iter().map(|log| log.old).sum();
             if old > 0 {
                 text.push_str(&format!(

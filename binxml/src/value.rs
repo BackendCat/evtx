@@ -1,11 +1,38 @@
-use crate::Read;
+use crate::{Fault, Read};
 use crate::cursor::Cursor;
 
-pub fn unicode(bytes: &[u8], at: usize) -> Read<String> {
-    utf16(bytes, at, false)
+/// What a text has that a reader should know, each at its first place.
+#[derive(Default)]
+pub struct Marks {
+    /// A value that is no character or no date. Something else stands for it.
+    pub repair: Option<Fault>,
+    /// A character that is there as it is, and that XML 1.0 can't hold.
+    pub control: Option<Fault>,
 }
 
-fn utf16(bytes: &[u8], at: usize, repair: bool) -> Read<String> {
+// XML 1.0 Char leaves out the C0 controls but tab, CR and LF, and FFFE, FFFF.
+fn control(code: u32) -> bool {
+    code == 0xfffe || code == 0xffff || (code < 32 && code != 9 && code != 10 && code != 13)
+}
+
+/// A name. It has only characters that XML can hold.
+pub fn unicode(bytes: &[u8], at: usize) -> Read<String> {
+    let mut marks = Marks::default();
+    let text = utf16(bytes, at, &mut marks)?;
+    match marks.repair.or(marks.control) {
+        Some(fault) => Err(fault),
+        None => Ok(text),
+    }
+}
+
+// Scalar strings may have a final terminator. A character reference
+// and a counted CDATA section have no terminator to strip.
+fn string(bytes: &[u8], at: usize, marks: &mut Marks) -> Read<String> {
+    utf16(bytes.strip_suffix(&[0, 0]).unwrap_or(bytes), at, marks)
+}
+
+/// U+FFFD stands for half of a surrogate pair, which no UTF-8 can carry.
+pub fn utf16(bytes: &[u8], at: usize, marks: &mut Marks) -> Read<String> {
     if bytes.len() % 2 != 0 {
         return Err((at, "odd UTF-16 byte count"));
     }
@@ -13,9 +40,6 @@ fn utf16(bytes: &[u8], at: usize, repair: bool) -> Read<String> {
     let mut i = 0;
     while i < bytes.len() {
         let mut code = u16::from_le_bytes([bytes[i], bytes[i + 1]]) as u32;
-        if code == 0 && i + 2 == bytes.len() {
-            break;
-        }
         if (0xd800..=0xdbff).contains(&code) && i + 4 <= bytes.len() {
             let low = u16::from_le_bytes([bytes[i + 2], bytes[i + 3]]) as u32;
             if (0xdc00..=0xdfff).contains(&low) {
@@ -23,24 +47,22 @@ fn utf16(bytes: &[u8], at: usize, repair: bool) -> Read<String> {
                 i += 2;
             }
         }
-        if code == 0xfffe || code == 0xffff || (code < 32 && code != 9 && code != 10 && code != 13)
-        {
-            if !repair {
-                return Err((at + i, "illegal XML character"));
-            }
-            code = 95;
+        if control(code) {
+            marks.control.get_or_insert((at + i, "illegal XML character"));
         }
         match char::from_u32(code) {
             Some(ch) => text.push(ch),
-            None if repair => text.push('_'),
-            None => return Err((at + i, "unpaired surrogate")),
+            None => {
+                marks.repair.get_or_insert((at + i, "unpaired surrogate"));
+                text.push('\u{fffd}');
+            }
         }
         i += 2;
     }
     Ok(text)
 }
 
-fn ansi(bytes: &[u8], at: usize, repair: bool) -> Read<String> {
+fn ansi(bytes: &[u8], at: usize, marks: &mut Marks) -> Read<String> {
     let high = [
         8364, 129, 8218, 402, 8222, 8230, 8224, 8225, 710, 8240, 352, 8249, 338, 141, 381, 143,
         144, 8216, 8217, 8220, 8221, 8226, 8211, 8212, 732, 8482, 353, 8250, 339, 157, 382, 376,
@@ -50,39 +72,26 @@ fn ansi(bytes: &[u8], at: usize, repair: bool) -> Read<String> {
         if b == 0 && i + 1 == bytes.len() {
             break;
         }
-        if b < 32 && b != 9 && b != 10 && b != 13 {
-            if !repair {
-                return Err((at + i, "illegal ANSI control"));
-            }
-            text.push('_');
-            continue;
-        }
         let code = if b >= 128 && b < 160 {
             high[b as usize - 128]
         } else {
             b as u32
         };
+        if control(code) {
+            marks.control.get_or_insert((at + i, "illegal XML character"));
+        }
         text.push(char::from_u32(code).ok_or((at + i, "bad ANSI byte"))?);
     }
     Ok(text)
 }
 
-// XML 1.0 Char excludes C0 controls, lone surrogates and FFFE/FFFF.
-// Keep the suffix of counted strings even when it follows an embedded NUL.
-pub fn recover(kind: u8, mut c: Cursor<'_>, fault: crate::Fault) -> Read<String> {
+/// The text of a value that breaks off at the end of the cursor.
+pub fn torn(kind: u8, mut c: Cursor<'_>, marks: &mut Marks) -> Read<String> {
     let at = c.pos;
-    match kind {
-        1 | 35 => utf16(c.take(c.left())?, at, true),
-        2 => ansi(c.take(c.left())?, at, true),
-        18 if c.left() == 16 => {
-            let mut words = String::from("[invalid SYSTEMTIME");
-            for _ in 0..8 {
-                words.push_str(&format!(" {}", c.short()?));
-            }
-            words.push(']');
-            Ok(words)
-        }
-        _ => Err(fault),
+    if kind == 2 {
+        ansi(c.take(c.left())?, at, marks)
+    } else {
+        utf16(c.take(c.left())?, at, marks)
     }
 }
 
@@ -132,16 +141,14 @@ pub fn filetime(ticks: u64) -> String {
     )
 }
 
-fn systemtime(c: &mut Cursor<'_>) -> Read<String> {
+fn systemtime(c: &mut Cursor<'_>, marks: &mut Marks) -> Read<String> {
     let at = c.pos;
-    let y = c.short()? as u64;
-    let m = c.short()? as u64;
-    c.short()?;
-    let d = c.short()? as u64;
-    let h = c.short()?;
-    let min = c.short()?;
-    let s = c.short()?;
-    let ms = c.short()?;
+    let mut words = [0u16; 8];
+    for word in &mut words {
+        *word = c.short()?;
+    }
+    let [y, m, _, d, h, min, s, ms] = words;
+    let (y, m, d) = (y as u64, m as u64, d as u64);
     if y == 0
         || m == 0
         || m > 12
@@ -152,7 +159,13 @@ fn systemtime(c: &mut Cursor<'_>) -> Read<String> {
         || s > 59
         || ms > 999
     {
-        return Err((at, "invalid SYSTEMTIME"));
+        marks.repair.get_or_insert((at, "invalid SYSTEMTIME"));
+        let mut text = String::from("[invalid SYSTEMTIME");
+        for word in words {
+            text.push_str(&format!(" {}", word));
+        }
+        text.push(']');
+        return Ok(text);
     }
     Ok(format!(
         "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}.{:03}0000Z",
@@ -185,13 +198,13 @@ pub fn width(kind: u8) -> Option<usize> {
     }
 }
 
-pub fn scalar(kind: u8, mut c: Cursor<'_>) -> Read<String> {
+pub fn scalar(kind: u8, mut c: Cursor<'_>, marks: &mut Marks) -> Read<String> {
     let start = c.pos;
     let size = c.left();
     let text = match kind {
         0 => return Ok(String::new()),
-        1 | 35 => unicode(c.take(size)?, start)?,
-        2 => ansi(c.take(size)?, start, false)?,
+        1 | 35 => string(c.take(size)?, start, marks)?,
+        2 => ansi(c.take(size)?, start, marks)?,
         3 => (c.byte()? as i8).to_string(),
         4 => c.byte()?.to_string(),
         5 => (c.short()? as i16).to_string(),
@@ -234,7 +247,7 @@ pub fn scalar(kind: u8, mut c: Cursor<'_>) -> Read<String> {
             _ => return Err((start, "invalid pointer width")),
         },
         17 => filetime(c.wide()?),
-        18 => systemtime(&mut c)?,
+        18 => systemtime(&mut c, marks)?,
         19 => sid(&mut c)?,
         20 => format!("0x{:x}", c.word()?),
         21 => format!("0x{:x}", c.wide()?),
