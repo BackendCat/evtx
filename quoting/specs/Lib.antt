@@ -1,6 +1,6 @@
-from Prim.Native.Nat use ℕ, ◌+◌, ◌/◌, ◌%◌
+from Prim.Native.Nat use ℕ, ◌<◌, ◌+◌, ◌/◌, ◌%◌
 from native.Bool use eqb, ltb
-from std.Bool use Bool, cond
+from std.Bool use Bool, cond, false, true, not, ◌&&◌, ◌||◌
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Path use refl, ◌≡◌
 
@@ -36,3 +36,56 @@ pub cons : (m : Bool) (b : ℕ) (bs : List ℕ) →
   encoded m (b ∷ bs) ≡ cond m (xml b) (json b) ++ encoded m bs
 unfolding encoded
 cons m b bs = refl
+
+-- A quoted XML value has no raw tag delimiter, quote or line break.
+abbrev pub xml_safe : List ℕ → Bool
+xml_safe [] = true
+xml_safe (b ∷ bs) =
+  not (eqb b 60 || eqb b 62 || eqb b 34 || eqb b 39 || eqb b 10 || eqb b 13)
+    && xml_safe bs
+
+-- Scan a string body. A reverse solidus protects exactly one following
+-- byte from being read as a quote. No control or pending escape at EOF.
+abbrev pub json_safe : Bool → List ℕ → Bool
+json_safe pending [] = not pending
+json_safe pending (b ∷ bs) =
+  not (ltb b 32) && (pending || not (eqb b 34)) && json_safe (not pending && eqb b 92) bs
+
+cases : {A : Type 0} (b : Bool) → (b ≡ true → A) → (b ≡ false → A) → A
+cases true t f = t refl
+cases false t f = f refl
+
+xml_prefix : (b : ℕ) (xs : List ℕ) → xml_safe xs ≡ true → xml_safe (xml b ++ xs) ≡ true
+xml_prefix b xs ok =
+  cases (eqb b 38) (λ h. grind) λ n1.
+  cases (eqb b 60) (λ h. grind) λ n2.
+  cases (eqb b 62) (λ h. grind) λ n3.
+  cases (eqb b 34) (λ h. grind) λ n4.
+  cases (eqb b 39) (λ h. grind) λ n5.
+  cases (eqb b 9) (λ h. grind) λ n6.
+  cases (eqb b 10) (λ h. grind) λ n7.
+  cases (eqb b 13) (λ h. grind) λ n8. grind
+
+pub protected_xml : (xs : List ℕ) → xml_safe (encoded true xs) ≡ true
+unfolding encoded
+protected_xml [] = refl
+protected_xml (b ∷ xs) = xml_prefix b (encoded true xs) (protected_xml xs)
+
+safe_digit : (n : ℕ) (xs : List ℕ) → n < 16 → json_safe false xs ≡ true
+           → json_safe false (digit n ∷ xs) ≡ true
+safe_digit n xs small ok = cases (ltb n 10) (λ h. grind) λ h. grind
+
+json_prefix : (b : ℕ) (xs : List ℕ) → json_safe false xs ≡ true
+            → json_safe false (json b ++ xs) ≡ true
+json_prefix b xs ok =
+  cases (eqb b 34) (λ h. grind) λ n1.
+  cases (eqb b 92) (λ h. grind) λ n2.
+  cases (ltb b 32) (λ h.
+    let low = safe_digit (b % 16) xs omega ok in
+    let both = safe_digit (b / 16) (digit (b % 16) ∷ xs) grind low in
+    grind) λ n3. grind
+
+pub protected_json : (xs : List ℕ) → json_safe false (encoded false xs) ≡ true
+unfolding encoded
+protected_json [] = refl
+protected_json (b ∷ xs) = json_prefix b (encoded false xs) (protected_json xs)
