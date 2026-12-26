@@ -57,6 +57,25 @@ def data(name):
     return ('Data', [('Name', name)], literal('value'))
 
 
+def limits():
+    # The four metadata fields also count. The tree still fits both other views.
+    payload = [('X' + str(i), [], literal('a')) for i in range(1021)]
+    for fields, status in ((payload[:-1], 0), (payload, 1), ([('X' * 4097, [], literal('b'))], 1)):
+        content = log(14, b'\0\xff', nodes(fx.NAME + 21, fields))
+        assert len(one(content)) == len(one(content, xml=True)) == 1
+        path = Path('limits.evtx')
+        path.write_bytes(content)
+        run = subprocess.run([PROGRAM, '--flat', '--account-json', path], capture_output=True, timeout=10)
+        assert run.returncode == status, run.stderr
+        lines = run.stdout.splitlines()
+        assert json.loads(lines.pop()) == {'__end': 'evtx', 'records': 1 - status, 'status': status}
+        assert len(lines) == 1 - status
+        if status:
+            spans = [s for s in map(json.loads, run.stderr.splitlines()) if s.get('damage')]
+            assert len(spans) == 1 and spans[0]['start'] == '4608'
+            assert spans[0]['reason'] in ('flat field limit', 'flat field path limit')
+
+
 if __name__ == '__main__':
     event = project([data('Target'), data(''), ('Data', [], literal('')), ('Binary', [], ref())])
     assert event['Data[0]'] == event['Target'] == 'value'
@@ -77,4 +96,5 @@ if __name__ == '__main__':
     assert row['EventData.__end'] == 'value' and row['text'] == '\n' + fake + '\n'
     assert row['Event.__end'] == row['Event.__end#2'] == row['Event.__end#3'] == 'evtx'
     assert '__partial' not in row and row['Event.__partial'] == 'true'
+    limits()
     print('flat fields, collisions and end marker checks passed')
