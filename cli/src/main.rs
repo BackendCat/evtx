@@ -35,6 +35,7 @@ impl Dump {
     ) -> io::Result<()> {
         let spans = framing::chunk(b);
         sequence.chunk(&mut self.account, file, base, b, &spans)?;
+        let mut chunk = binxml::Chunk::new(b);
         for span in spans {
             let (start, end, label) = span;
             let mut number = None;
@@ -42,7 +43,7 @@ impl Dump {
             if label == framing::CANDIDATE {
                 let id = wide(b, start + 8);
                 number = Some(id);
-                match binxml::decode(b, start + 24, end - 4) {
+                match chunk.decode(start + 24, end - 4) {
                     Ok(tree) => {
                         match render::record(
                             &mut self.line,

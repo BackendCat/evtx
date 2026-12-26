@@ -1,7 +1,7 @@
 mod decode;
 mod names;
 mod template;
-pub use decode::decode;
+pub use decode::Chunk;
 pub use value::filetime;
 mod cursor;
 mod value;

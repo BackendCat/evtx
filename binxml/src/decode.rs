@@ -2,34 +2,52 @@ use crate::cursor::Cursor;
 use crate::template::{Repetition, Slot, slots};
 use crate::{Element, Node, Read, value};
 
-struct Decoder {
+// Only names are memoized. A hit is valid for one immutable chunk.
+// Recheck the caller's window and charge the same budget on every use.
+pub struct Chunk<'a> {
+    bytes: &'a [u8],
+    names: Vec<Option<(usize, String)>>,
+}
+
+impl<'a> Chunk<'a> {
+    pub fn new(bytes: &'a [u8]) -> Self {
+        Self {
+            bytes,
+            names: vec![None; 256],
+        }
+    }
+
+    pub fn decode(&mut self, start: usize, end: usize) -> Read<Element> {
+        let stream = Cursor::new(self.bytes, start, end)?;
+        let mut decoder = Decoder {
+            names: &mut self.names,
+            active: Vec::new(),
+            scope: crate::names::Scope::new(),
+            work: 2097152,
+            tokens: 65536,
+        };
+        let mut roots = Vec::new();
+        decoder.fragment(stream, None, &mut roots, 0)?;
+        if roots.len() == 1 {
+            if let Some(Node::Element(root)) = roots.pop() {
+                if root.name == "Event" {
+                    return Ok(root);
+                }
+            }
+        }
+        Err((start, "expected a single Event"))
+    }
+}
+
+struct Decoder<'a> {
+    names: &'a mut [Option<(usize, String)>],
     active: Vec<usize>,
     scope: crate::names::Scope,
     work: usize,
     tokens: usize,
 }
 
-pub fn decode(chunk: &[u8], start: usize, end: usize) -> Read<Element> {
-    let stream = Cursor::new(chunk, start, end)?;
-    let mut decoder = Decoder {
-        active: Vec::new(),
-        scope: crate::names::Scope::new(),
-        work: 2097152,
-        tokens: 65536,
-    };
-    let mut roots = Vec::new();
-    decoder.fragment(stream, None, &mut roots, 0)?;
-    if roots.len() == 1 {
-        if let Some(Node::Element(root)) = roots.pop() {
-            if root.name == "Event" {
-                return Ok(root);
-            }
-        }
-    }
-    Err((start, "expected a single Event"))
-}
-
-impl Decoder {
+impl Decoder<'_> {
     fn charge(&mut self, at: usize, size: usize) -> Read<()> {
         if self.tokens == 0 || size > self.work {
             return Err((at, "expansion budget"));
@@ -257,9 +275,18 @@ impl Decoder {
         if inline {
             c.pos = name.pos;
         }
+        let bucket = offset % 256;
+        if let Some((known, text)) = &self.names[bucket] {
+            if *known == offset {
+                return Ok(text.clone());
+            }
+        }
         let text = value::unicode(raw, offset + 8)?;
         if !crate::names::valid(&text) {
             return Err((offset, "invalid XML name"));
+        }
+        if n <= 256 {
+            self.names[bucket] = Some((offset, text.clone()));
         }
         Ok(text)
     }
