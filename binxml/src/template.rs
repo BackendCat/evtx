@@ -18,6 +18,9 @@ pub fn slots<'a>(stream: &mut Cursor<'a>) -> Read<Vec<Slot<'a>>> {
     for _ in 0..count {
         let size = table.short()? as usize;
         let kind = table.byte()?;
+        if kind == 142 {
+            return Err((table.pos - 1, "binary array without item lengths"));
+        }
         if !matches!(kind, 0..=21 | 32 | 33 | 35 | 129..=141 | 143..=149 | 160 | 163) {
             return Err((table.pos - 1, "unknown substitution type"));
         }

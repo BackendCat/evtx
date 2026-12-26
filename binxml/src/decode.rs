@@ -59,6 +59,7 @@ impl Decoder {
                     return Ok(());
                 }
                 15 => {
+                    self.charge(c.pos, 4)?;
                     if c.take(4)? != b"\x0f\x01\x01\x00" {
                         return Err((c.pos - 4, "fragment version"));
                     }
@@ -66,7 +67,7 @@ impl Decoder {
                 _ => self.content(&mut c, values, out, depth, &mut repeat)?,
             }
         }
-        Ok(())
+        Err((c.pos, "missing end token"))
     }
 
     fn content(
@@ -116,7 +117,10 @@ impl Decoder {
 
     fn instance(&mut self, c: &mut Cursor<'_>, out: &mut Vec<Node>, depth: usize) -> Read<()> {
         let start = c.pos - 1;
-        c.take(5)?;
+        if c.byte()? != 1 {
+            return Err((start + 1, "template instance version"));
+        }
+        let id = c.word()?;
         let pointer = c.pos;
         let offset = c.word()? as usize;
         if self.active.contains(&offset) || (offset >= start && offset < c.pos) {
@@ -128,7 +132,11 @@ impl Decoder {
 
         let inline = offset == c.pos;
         let mut def = Cursor::new(c.chunk, offset, if inline { c.end } else { start })?;
-        def.take(20)?;
+        def.take(4)?;
+        if def.word()? != id {
+            return Err((start + 2, "template ID mismatch"));
+        }
+        def.take(12)?;
         let size = def.word()? as usize;
         if size > def.left() || size == 0 {
             return Err((def.pos - 4, "template size"));
@@ -154,6 +162,7 @@ impl Decoder {
         depth: usize,
         repeat: &mut Repetition,
     ) -> Read<Option<Element>> {
+        let dependency = c.pos;
         let dep = if values.is_some() { c.short()? } else { 65535 };
         let size = c.word()? as usize;
         let expected = c.pos + size;
@@ -212,10 +221,11 @@ impl Decoder {
             return Err((c.pos, "element size"));
         }
         if dep != 65535 {
-            if let Some(slot) = values.and_then(|list| list.get(dep as usize)) {
-                if slot.kind == 0 && depth > 2 {
-                    return Ok(None);
-                }
+            let slot = values
+                .and_then(|list| list.get(dep as usize))
+                .ok_or((dependency, "dependency index"))?;
+            if slot.kind == 0 {
+                return Ok(None);
             }
         }
         Ok(Some(Element {

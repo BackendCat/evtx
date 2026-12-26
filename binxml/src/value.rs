@@ -168,7 +168,13 @@ pub fn scalar(kind: u8, mut c: Cursor<'_>) -> Read<String> {
         10 => c.wide()?.to_string(),
         11 => f32::from_bits(c.word()?).to_string(),
         12 => f64::from_bits(c.wide()?).to_string(),
-        13 => (c.word()? != 0).to_string(),
+        // As in omerbenamram/evtx 0.18.0 value_variant.rs, keep
+        // irregular boolean words. Some providers store bit masks.
+        13 => match c.word()? {
+            0 => "false".to_string(),
+            1 => "true".to_string(),
+            n => (n as i32).to_string(),
+        },
         14 => {
             let digits = b"0123456789ABCDEF";
             let mut hex = String::with_capacity(size * 2);
