@@ -111,6 +111,11 @@ on the cut. EVTXtract also reports incomplete finds. It reported two
 in WorkFolders. Both events decoded here name the Kernel-WHEA channel.
 A file name alone can misattribute recovered events.
 
+In TerminalServices, EVTXtract returns one extra EventRecordID, 463403.
+Here a slack frame at byte 304144 has that header ID. Its template ID
+disagrees with the referenced definition. The account marks that range
+unreadable. The counts alone cannot settle which fields survive.
+
 For timelines and per-log metrics see
 [Hayabusa](https://github.com/Yamato-Security/hayabusa).
 [Juntei](https://github.com/Yamato-Security/juntei/blob/main/docs/carve-evtx.md)

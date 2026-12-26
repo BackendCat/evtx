@@ -81,7 +81,7 @@ last size belongs to the outer record. Go on behind it in the same way.
 Structural failures are refusals. A valid document with an anomalous
 outer tail, a repairable scalar or a missing repeated record length can
 instead yield a [marked event](json.md). Reject nonzero conflicting
-lengths. Never cross the verified suffix. On a zero trailer, if the
+lengths in live frames. For a covered event see [recovery](triage.md#recovery). Never cross the verified suffix. On a zero trailer, if the
 next 4096-byte boundary after the BinXML start begins zeros through the
 trailer, treat that tail as lost. This is a heuristic. Keep complete text
 units before the inferred cut. Use [missing] for lost data. An erased

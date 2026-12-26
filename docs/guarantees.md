@@ -14,7 +14,7 @@ such checks. Acceptance of real logs is tested separately.
 | At an existing span start at or after byte 512 of a 65536-byte chunk, a frame meeting those conditions and ending by the declared free offset is kept if that offset is at most 65536. | proof | `specs/Lib.antt`, `kept` |
 | In the original chunk partition a zero range contains only zeros. An unused range starts at or after the declared free offset and includes a nonzero byte. | proof | `Sound`, tags 4 and 18 |
 | Each framing fault code implies the corresponding failed check, including a CRC mismatch when a bad CRC is reported. | proof | `FileFault`, `Fault`, `MetadataFault`, `feed` |
-| For a valid start at or before the slice end, `slack` partitions that suffix without gaps or overlaps. Each part is a remainder or a frame with both lengths matching. | proof | `src/lib.rt`, `slack`, `Covers` and `Recovered` |
+| For a valid start at or before the slice end, `slack` partitions that suffix without gaps or overlaps. Each part is a remainder or a frame with both lengths matching. No frame ending within the slice starts in a remainder. | proof | `src/lib.rt`, `slack`, `Covers`, `Gap` and `Recovered` |
 | `recovery` returns the start or a larger end within the supplied limit and slice, with signature and matching first size. Strict mode requires both sizes. A matching candidate of at least 28 bytes at the given start within valid bounds must be returned. | proof | `recovery`, `accepted` and `kept` |
 | A positive prefix with any mark and a partition of the rest preserve coverage when appended to the preceding partition at its end. | proof | `specs/Lib.antt`, `subdivide` |
 | On a completed read the account spans cover the file in order, even after a cut. | runtime check and tests | `cli/src/account.rs`, `tests/triage.py`, `tests/damage.py` `check` and `exhaustive`, `tests/formats.py` `audit` |
@@ -22,8 +22,13 @@ such checks. Acceptance of real logs is tested separately.
 | An event that another record covers is read and marked, if its first size and its content are whole. | tests | `tests/removed.py`, `tests/hostile.py` `tails`, `tests/readme.py` against the log before the edit |
 | Hidden events that unpack to a lot do not push out the real ones behind them. | tests | `tests/hostile.py` `greedy` |
 
-The proved frame rule says nothing about a record *inside* the span of another
-or about decoding the payload. The free offset comes from the log.
+These are local contracts. `Gap` excludes returning all slack as unused
+when a frame fits. Frames can overlap. A start inside another accepted
+frame can still go unseen. The reverse implication for `recovery` rules
+out always refusing a matching candidate at the supplied offset. The CLI
+chooses the slice, splits covering records, finds raw chunks and matches
+fields to marks. Tests check these joins. No proof establishes that every
+event is found. The free offset comes from the log.
 Flag 4 can disable a CRC check. Framing does not establish the truth of a
 timestamp, ID or header. The CLI decides severity and supplies English reasons.
 

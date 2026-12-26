@@ -84,6 +84,15 @@ for i in (516, end-4):
     pack_into('<I', block, i, end-512)
 outer, inner = events(fx.header()+fx.checksums(block), status=1)
 assert inner['__source'] == 'covered' and inner['__hidden'] == inner['__partial'] == 'true'
+# Even good text needs the partial mark if neither size explains the trailer.
+block = fx.chunk()
+end = FREE + 4
+pack_into('<I', block, 516, end-512)
+pack_into('<I', block, FREE-4, 77)
+pack_into('<I', block, FREE, end-512)
+pack_into('<I', block, 48, end)
+outer, inner = events(fx.header()+fx.checksums(block), status=1)
+assert inner.get('__partial') == inner.get('__hidden') == 'true'
 # A one-tick reversal is enough. First and last are in log order.
 block = fx.chunk()
 pack_into('<Q', block, LAST+8, 4)
@@ -115,6 +124,19 @@ target = 'Other\tLog\n'
 payload.append(('UserData', [], [('LogFileCleared', [], [('Channel', [], literal(target))])]))
 row = summary(log(14, b'\0\xff', nodes(fx.NAME + 21, payload)))
 assert json.loads(row['clear_targets']) == [target]
+# The ninth target must leave a visible indication. Also exercises the worker path.
+blocks = []
+for i in range(1, 10):
+    payload[1] = ('UserData', [], [('LogFileCleared', [], [('Channel', [], literal(str(i)))])])
+    block = log(14, b'\0\xff', nodes(fx.NAME + 21, payload))[4096:]
+    pack_into('<QQQQ', block, 8, i, i, i, i)
+    pack_into('<Q', block, 520, i)
+    blocks.append(fx.checksums(block))
+h = fx.header(9)
+pack_into('<Q', h, 24, 10)
+pack_into('<I', h, 124, fx.crc32(h[:120]))
+row = summary(h + b''.join(blocks))
+assert row['104'] == '9' and json.loads(row['clear_targets']) == list('12345678') + [None]
 folder = Path('many')
 folder.mkdir()
 for i in range(300):

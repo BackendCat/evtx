@@ -38,6 +38,8 @@ with open('/dev/full', 'wb') as full:
     p = invoke('--flat', '--', sample, out=full)
     assert b'not all events were written' in p.stderr and p.stderr.count(b'\n') == 1
     invoke('--', sample, out=full)
+    invoke('--summary', '--', sample, out=full)
+    invoke('--summary', '--account-json', '--', sample, err=full)
     invoke(*args, sample, err=full)
     for count in (1, 40):
         p = invoke(*args, *([sample] * count), out=full)
