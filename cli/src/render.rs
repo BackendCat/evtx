@@ -30,6 +30,9 @@ fn steers(b: &[u8]) -> Option<(usize, u32)> {
 /// there as [U+FFFE]. They stand only in text and in attribute
 /// values, since no XML name can have them.
 pub fn quiet(line: &mut Vec<u8>, xml: bool) {
+    if line.is_ascii() && !line.contains(&0x7f) {
+        return;
+    }
     let Some(start) = (0..line.len()).find(|&i| steers(&line[i..]).is_some()) else {
         return;
     };

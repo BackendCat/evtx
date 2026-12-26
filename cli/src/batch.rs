@@ -182,7 +182,7 @@ pub fn decode(
 
 // Keep a bounded amount of pending output. On overflow leave the
 // entire chunk for the writer to decode one event at a time.
-fn prepare(mode: Format, file: &str, base: u64, b: &[u8], line: &mut Vec<u8>) -> Batch {
+fn prepare(mode: Format, file: &str, base: u64, b: &[u8], line: &mut Vec<u8>, emit: bool) -> Batch {
     let spans = framing::chunk(b);
     let mut events = Vec::with_capacity(spans.len());
     let mut output = Vec::new();
@@ -191,12 +191,16 @@ fn prepare(mode: Format, file: &str, base: u64, b: &[u8], line: &mut Vec<u8>) ->
         let mut next = Some(span);
         while let Some(span) = next {
             let event = decode(mode, file, base, b, &mut readers, span, line);
-            if output.len() + event.length > 512 * 1024 {
+            if emit && output.len() + event.length > 512 * 1024 {
                 events.clear();
                 output.clear();
                 break 'spans;
             }
-            output.extend_from_slice(&line[..event.length]);
+            // An overview needs the render checks and lengths, but never
+            // writes the lines. Avoid retaining a copy in every queued batch.
+            if emit {
+                output.extend_from_slice(&line[..event.length]);
+            }
             next = event.hidden;
             events.push(event);
         }
@@ -211,12 +215,12 @@ fn prepare(mode: Format, file: &str, base: u64, b: &[u8], line: &mut Vec<u8>) ->
 pub type Ready = (u64, Vec<u8>, Batch);
 pub type Job = (u64, Vec<u8>, mpsc::Sender<Ready>);
 
-pub fn worker(mode: Format, file: &str, jobs: &Mutex<mpsc::Receiver<Job>>) {
+pub fn worker(mode: Format, file: &str, jobs: &Mutex<mpsc::Receiver<Job>>, emit: bool) {
     let mut line = Vec::new();
     loop {
         let job = jobs.lock().unwrap().recv();
         let Ok((base, bytes, reply)) = job else { break };
-        let batch = prepare(mode, file, base, &bytes, &mut line);
+        let batch = prepare(mode, file, base, &bytes, &mut line, emit);
         if reply.send((base, bytes, batch)).is_err() {
             break;
         }

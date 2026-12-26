@@ -260,13 +260,14 @@ impl Dump {
             return self.read(path, size, &mut input, None, 0);
         }
         let mode = self.mode;
+        let emit = self.wanted();
         let (tx, rx) = mpsc::channel();
         let jobs = Mutex::new(rx);
         thread::scope(|scope| {
             let mut workers = 0;
             for _ in 0..lanes {
                 if thread::Builder::new()
-                    .spawn_scoped(scope, || batch::worker(mode, path, &jobs))
+                    .spawn_scoped(scope, || batch::worker(mode, path, &jobs, emit))
                     .is_err()
                 {
                     break;
