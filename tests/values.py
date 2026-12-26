@@ -95,6 +95,10 @@ def limits():
     cycle = fx.FRAGMENT + pack('<BBII', 12, 1, 1, fx.TEMPLATE)
     one(log(33, cycle), 'template cycle')
     one(log(1, wide('a'*24000), ref()*80), 'expansion budget')
+    # The decoded text fits. Each escaped line crosses the output cap.
+    escaped = log(2, b'\r'*24000, ref()*80)
+    assert one(escaped, 'output limit') == []
+    assert one(escaped, 'output limit', xml=True) == []
     body = ref()
     for _ in range(70):
         body = element(pack('<I', fx.NAME), body)
