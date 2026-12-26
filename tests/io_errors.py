@@ -34,6 +34,10 @@ assert [x['kind'] for x in rows(p)[:2]] == ['error', 'error']
 args.insert(0, '--jsonl')
 assert len(invoke(*args, sample, sample, status=0).stdout.splitlines()) == 4
 with open('/dev/full', 'wb') as full:
+    # Without an account there is one line that says so, and the overview fails too.
+    p = invoke('--flat', '--', sample, out=full)
+    assert b'not all events were written' in p.stderr and p.stderr.count(b'\n') == 1
+    invoke('--', sample, out=full)
     invoke(*args, sample, err=full)
     for count in (1, 40):
         p = invoke(*args, *([sample] * count), out=full)

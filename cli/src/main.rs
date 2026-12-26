@@ -354,7 +354,12 @@ fn run() -> io::Result<u8> {
     let logs = &dump.account.logs;
     if dump.events {
         if dump.account.listing == Listing::Off {
-            let text = overview::digest(logs, found.skipped);
+            let text = if dump.output_failed {
+                // Also when `head` or a pager has seen enough.
+                "evtx: the output broke off: not all events were written\n".to_string()
+            } else {
+                overview::digest(logs, found.skipped)
+            };
             dump.account.say(text.as_bytes())?;
         }
     } else {
