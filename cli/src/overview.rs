@@ -19,6 +19,8 @@ pub struct Log {
     pub events: u64,
     pub old: u64,
     marked: u64,
+    hidden: u64,
+    pub summary: crate::summary::Summary,
     untimed: u64,
     span: Option<(String, String)>,
     findings: Vec<Finding>,
@@ -31,16 +33,23 @@ impl Log {
             events: 0,
             old: 0,
             marked: 0,
+            hidden: 0,
+            summary: crate::summary::Summary::default(),
             untimed: 0,
             span: None,
             findings: Vec::new(),
         }
     }
 
-    pub fn event(&mut self, time: Option<String>, marked: bool) {
+    pub fn event(&mut self, event: &crate::batch::Event) {
         self.events += 1;
-        self.marked += marked as u64;
-        let Some(time) = time else {
+        self.marked += event.fault.is_some() as u64;
+        if matches!(event.source, Some("slack" | "covered")) {
+            self.hidden += 1;
+        } else if event.summarize {
+            self.summary.add(event);
+        }
+        let Some(time) = event.time.clone() else {
             self.untimed += 1;
             return;
         };
@@ -197,8 +206,8 @@ fn notes(text: &mut String, logs: &[Log], found: &Found) {
             let old: u64 = logs.iter().map(|log| log.old).sum();
             if old > 0 {
                 text.push_str(&format!(
-                    ".\n    {} there whole, some are copies. evtx_dump --recover-records can read such",
-                    count(old, "older event lies", "older events lie")
+                    ".\n    {} in slack. Try --recover. Some may be copies",
+                    count(old, "candidate", "candidates")
                 ));
             }
         }
@@ -312,10 +321,25 @@ pub fn screen(logs: &[Log], found: &Found, given: &[String]) -> String {
 pub fn digest(logs: &[Log], found: &Found) -> String {
     let mut text = total(logs);
     text.push('\n');
+    let hidden: u64 = logs.iter().map(|log| log.hidden).sum();
+    if hidden > 0 {
+        text.push_str(&format!("{} hidden\n", count(hidden, "event is marked", "events are marked")));
+    }
     let marked: u64 = logs.iter().map(|log| log.marked).sum();
     if marked > 0 {
         text.push_str(&format!("{} partial\n", count(marked, "event is marked", "events are marked")));
     }
     state(&mut text, logs, found);
     text
+}
+
+pub fn summary(logs: &mut [Log]) -> String {
+    let mut out = String::from("status\tevents\thidden\tpartial\tgaps\tresets\txml_gaps\tback\t1102\t104\tuntimed\tfirst_utc\tlast_utc\tfile\n");
+    for log in logs {
+        let status = if log.has(Level::Failure) { 2 } else { log.has(Level::Damage) as u8 };
+        out.push_str(&format!("{}\t{}\t{}\t{}\t{}\t{}\n",
+                              status, log.events, log.hidden, log.marked,
+                              log.summary.columns(), path(&log.name)));
+    }
+    out
 }

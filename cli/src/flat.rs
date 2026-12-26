@@ -176,6 +176,7 @@ pub fn record(
     written: u64,
     tree: &Element,
     partial: bool,
+    source: Option<&str>,
 ) -> Status {
     out.push(b'{');
     let mut flat = Flat {
@@ -187,6 +188,12 @@ pub fn record(
     flat.field("__offset", &offset.to_string(), false)?;
     flat.field("__id", &id.to_string(), false)?;
     flat.field("__written", &binxml::filetime(written), false)?;
+    if let Some(origin) = source {
+        flat.field("__source", origin, false)?;
+        if matches!(origin, "covered" | "slack") {
+            flat.field("__hidden", "true", false)?;
+        }
+    }
     if partial {
         flat.field("__partial", "true", false)?;
     }

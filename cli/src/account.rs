@@ -1,5 +1,5 @@
 use crate::overview::Log;
-use crate::{render, word};
+use crate::{batch, render, word};
 use framing::*;
 use std::io::{self, BufWriter, Stderr, Write};
 
@@ -20,6 +20,8 @@ pub enum Listing {
     Text,
     Json,
 }
+
+pub const OUTSIDE: u8 = 253;
 
 pub struct Account {
     pub listing: Listing,
@@ -85,12 +87,18 @@ impl Account {
     ) -> io::Result<()> {
         self.count(level, at, 0, why);
         let kind = if level == Level::Info { "info" } else { "error" };
-        self.line(file, None, kind, None, Some((at, why)), level)
+        self.line(file, None, kind, None, Some((at, why)), level, None)
     }
 
-    pub fn event(&mut self, time: Option<String>, marked: bool) {
+    pub fn event(&mut self, event: &batch::Event) {
         if let Some(log) = self.logs.last_mut() {
-            log.event(time, marked);
+            log.event(event);
+        }
+    }
+
+    pub fn wrap(&mut self) {
+        if let Some(log) = self.logs.last_mut() {
+            log.summary.wrap();
         }
     }
 
@@ -103,14 +111,20 @@ impl Account {
         id: Option<u64>,
         error: Option<binxml::Fault>,
         event: Option<bool>,
+        source: Option<&str>,
     ) -> io::Result<()> {
         let (start, end, code) = range;
         let (kind, fault, level) = if let Some(f) = error {
             match event {
+                Some(_) if source == Some("covered") => ("partial", Some(f), Level::Damage),
                 Some(true) => ("partial", Some(f), Level::Info),
                 Some(false) => ("partial", Some(f), Level::Damage),
                 None => ("unreadable", Some(f), Level::Damage),
             }
+        } else if source == Some("covered") {
+            ("record", Some((start, "event hidden behind another")), Level::Damage)
+        } else if source == Some("slack") {
+            ("record", Some((start, "event in slack")), Level::Info)
         } else {
             match code {
                 FILE_HEADER => ("file-header", None, Level::Info),
@@ -118,6 +132,7 @@ impl Account {
                 CANDIDATE => ("record", None, Level::Info),
                 ZERO => ("zero", None, Level::Info),
                 // Behind the last record. Often the rest of older ones.
+                SLACK if block[start..end].iter().all(|&x| x == 0) => ("zero", None, Level::Info),
                 SLACK => ("unused", Some(reason(block, start, code)), Level::Info),
                 PADDING => ("file-header", Some(reason(block, start, code)), Level::Info),
                 _ => ("unreadable", Some(reason(block, start, code)), Level::Damage),
@@ -153,6 +168,7 @@ impl Account {
             id,
             fault.map(|(at, message)| (base + at as u64, message)),
             level,
+            source,
         )
     }
 
@@ -164,6 +180,7 @@ impl Account {
         id: Option<u64>,
         fault: Option<(u64, &str)>,
         level: Level,
+        source: Option<&str>,
     ) -> io::Result<()> {
         if self.listing == Listing::Off {
             return Ok(());
@@ -177,6 +194,10 @@ impl Account {
         render::string(buf, file);
         if json {
             buf.extend_from_slice(format!(",\"kind\":\"{}\"", kind).as_bytes());
+            if let Some(origin) = source {
+                buf.extend_from_slice(b",\"source\":");
+                render::string(buf, origin);
+            }
             if let Some((a, b)) = span {
                 buf.extend_from_slice(format!(",\"start\":\"{}\",\"end\":\"{}\"", a, b).as_bytes());
             }
@@ -197,6 +218,10 @@ impl Account {
             }
             buf.push(32);
             buf.extend_from_slice(kind.as_bytes());
+            if let Some(origin) = source {
+                buf.push(32);
+                buf.extend_from_slice(origin.as_bytes());
+            }
             if let Some(n) = id {
                 buf.extend_from_slice(format!(" id={}", n).as_bytes());
             }
@@ -218,19 +243,9 @@ impl Account {
 fn left_over(b: &[u8]) -> u64 {
     let mut found = 0;
     let mut i = 0;
-    while i + 28 <= b.len() {
-        let size = word(b, i + 4) as usize;
-        if b[i] == 42
-            && word(b, i) == 0x2a2a
-            && size >= 28
-            && size <= b.len() - i
-            && word(b, i + size - 4) as usize == size
-        {
-            found += 1;
-            i += size;
-        } else {
-            i += 1;
-        }
+    while let Some(start) = batch::candidate(b, i, b.len(), true) {
+        found += 1;
+        i = framing::recovery(b, start, b.len(), true);
     }
     found
 }
@@ -252,6 +267,7 @@ fn reason(b: &[u8], start: usize, code: u8) -> binxml::Fault {
         RECORD_MAGIC => (start, "record signature"),
         SIZE_COPY => (start + word(b, start + 4) as usize - 4, "record size copy"),
         SLACK => (nonzero(b, start), "nonzero slack"),
+        OUTSIDE => (start, "outside chunk"),
         SHORT_RECORD => (start, "short record"),
         _ => (start, "unknown span"),
     }

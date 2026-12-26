@@ -73,22 +73,36 @@ pub fn record(
     written: u64,
     tree: &Element,
     partial: bool,
+    source: Option<&str>,
 ) -> Result<(), &'static str> {
     out.clear();
     if matches!(mode, Format::Flat) {
-        crate::flat::record(out, file, offset, id, written, tree, partial)?;
+        crate::flat::record(out, file, offset, id, written, tree, partial, source)?;
     } else if matches!(mode, Format::Xml) {
         if binxml::line(out, tree, partial) {
+            if let Some(origin) = source {
+                let mut marked = format!("<!-- {} -->", origin).into_bytes();
+                marked.extend_from_slice(out);
+                *out = marked;
+            }
             return Ok(());
         } else {
             return Err("output limit");
         }
     } else {
-        if partial {
-            out.extend_from_slice(b"{\"partial\":true,\"file\":");
-        } else {
-            out.extend_from_slice(b"{\"file\":");
+        out.push(b'{');
+        if let Some(origin) = source {
+            out.extend_from_slice(b"\"source\":");
+            string(out, origin);
+            out.push(b',');
+            if matches!(origin, "covered" | "slack") {
+                out.extend_from_slice(b"\"hidden\":true,");
+            }
         }
+        if partial {
+            out.extend_from_slice(b"\"partial\":true,");
+        }
+        out.extend_from_slice(b"\"file\":");
         string(out, file);
         out.extend_from_slice(
             format!(

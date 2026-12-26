@@ -53,8 +53,8 @@ def check(binary, directory):
         child = subprocess.run([binary, '--xml', '--account-json', path],
                                capture_output=True, timeout=30)
         assert child.returncode == (0 if name in (types, 'security') else 1)
-        spans = [s for s in map(json.loads, child.stderr.splitlines()) if s['kind'] == 'partial']
-        lines = [line for line in child.stdout.splitlines() if line.startswith(b'<!-- partial -->')]
+        spans = [s for s in map(json.loads, child.stderr.splitlines()) if s['kind'] == 'partial' or s.get('source') == 'covered']
+        lines = [line for line in child.stdout.splitlines() if b'<!-- partial -->' in line[:48] or line.startswith(b'<!-- covered -->')]
         for (start, number, at, text), span, line in zip(rows, spans, lines, strict=True):
             assert (int(span['start']), int(span['id']), int(span['at'])) == (start, number, at)
             assert text.encode() in line, (path, number, line)

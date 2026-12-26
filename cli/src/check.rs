@@ -107,6 +107,10 @@ impl Sequence {
         Ok(())
     }
 
+    pub fn source(&self, base: u64) -> Option<&'static str> {
+        (((base - 4096) / 65536) >= self.count).then_some("extra")
+    }
+
     pub fn chunk(
         &mut self,
         a: &mut Account,
@@ -114,8 +118,9 @@ impl Sequence {
         base: u64,
         b: &[u8],
         spans: &[(usize, usize, u8)],
+        carved: bool,
     ) -> io::Result<()> {
-        let index = (base - 4096) / 65536;
+        let index = if carved { 0 } else { (base - 4096) / 65536 };
         let previous = self.previous.take();
         if b.len() < 512 || &b[..8] != b"ElfChnk\0" {
             if index < self.count && b.len() == 65536 && spans[0].2 == framing::ZERO {
@@ -123,7 +128,7 @@ impl Sequence {
             }
             return Ok(());
         }
-        if index >= self.count {
+        if !carved && index >= self.count {
             // The events are read all the same.
             a.note(file, base, "chunk beyond declared count", Info)?;
             self.beyond = true;
@@ -135,7 +140,7 @@ impl Sequence {
         if flags & 4 != 0 {
             a.note(file, base + 120, "chunk declares no CRC", Info)?;
         }
-        if (flags & 4 != 0) != self.no_crc {
+        if !carved && (flags & 4 != 0) != self.no_crc {
             a.note(file, base + 120, "CRC flags disagree", Damage)?;
         }
         let free = word(b, 48) as usize;
@@ -178,8 +183,10 @@ impl Sequence {
                 let round = first_num <= n && self.seams == 0;
                 if round && index == self.first {
                     self.seams += 1;
+                    a.wrap();
                 } else if round && self.dirty {
                     self.seams += 1;
+                    a.wrap();
                     a.note(file, base + 8, "oldest chunk follows the newest", Info)?;
                 } else {
                     a.note(file, base + 8, "chunk out of sequence", Damage)?;

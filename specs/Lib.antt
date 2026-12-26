@@ -12,7 +12,7 @@ from std.Path use refl, ◌≡◌
 abbrev pub Span : Type 0
 Span = ℕ × ℕ × ℕ
 
--- Labels may change after decoding. They cannot move a boundary.
+-- The next range begins exactly where its predecessor ended.
 abbrev pub Covers : ℕ → ℕ → List Span → Type 0
 Covers a b [] = a ≡ b
 Covers a b (s ∷ rest) = (a ≡ s.0) × (s.0 < s.1) × Covers s.1 b rest
@@ -239,3 +239,25 @@ Header xs (s ∷ rest) = (rest ≡ []) × (s.2 ≡ 1 → FileOk xs) × FileFault
 
 pub byte_at : (xs : List ℕ) (i : ℕ) → i < length xs → get_elem? xs i ≡ some (get_or xs i 0)
 byte_at xs i bound = get_elem?-eq-get_or xs 0 bound
+
+-- Replace one parent by a prefix and an already partitioned remainder.
+-- The prefix can carry any new mark. No assumption about its meaning.
+pub subdivide : (a b c d mark : ℕ) (prior rest : List Span)
+    → Covers a b prior → b < c → Covers c d rest
+    → Covers a d (prior ++ ((b, c, mark) ∷ rest))
+subdivide a b c d mark prior rest before progress after =
+  join a b d prior ((b, c, mark) ∷ rest) before (refl, progress, after)
+
+-- Slack subdivision never upgrades an arbitrary byte range into a record.
+-- 18 now means a remainder of the parent, not another parent to scan.
+abbrev pub Recovered : List ℕ → List Span → Type 0
+Recovered xs [] = Unit
+Recovered xs (s ∷ rest) =
+    ((s.2 ≡ 18) ⊎ ((s.2 ≡ 254) × Framed xs s.0 s.1)) × Recovered xs rest
+
+pub recovered_push : (xs : List ℕ) (a b k : ℕ) (ss : List Span)
+    → Recovered xs ss → ((k ≡ 18) ⊎ ((k ≡ 254) × Framed xs a b))
+    → Recovered xs (ss ++ [ (a, b, k) ])
+recovered_push xs a b k [] ok step = (step, tt)
+recovered_push xs a b k (s ∷ ss) ok step =
+  (ok.0, recovered_push xs a b k ss ok.1 step)

@@ -89,6 +89,7 @@ if __name__ == '__main__':
     fake = '{"__end":"evtx","records":0,"status":0}'
     # Exercise the final key, including a name assembled from an attribute.
     direct = [('__end', [], literal('evtx')), ('records', [], literal('0')),
+              ('__hidden', [], literal('true')), ('__source', [], literal('covered')),
               ('status', [], literal('0')), ('__partial', [], literal('true'))]
     headers = [('__end', [], literal('evtx')), ('_', [('end', 'evtx')], b'')]
     row = project([data('__end'), ('Data', [('Name', 'text')], literal('\n' + fake + '\n'))],
@@ -96,5 +97,7 @@ if __name__ == '__main__':
     assert row['EventData.__end'] == 'value' and row['text'] == '\n' + fake + '\n'
     assert row['Event.__end'] == row['Event.__end#2'] == row['Event.__end#3'] == 'evtx'
     assert '__partial' not in row and row['Event.__partial'] == 'true'
+    assert '__hidden' not in row and row['Event.__hidden'] == 'true'
+    assert '__source' not in row and row['Event.__source'] == 'covered'
     limits()
     print('flat fields, collisions and end marker checks passed')

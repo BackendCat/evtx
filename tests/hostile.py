@@ -115,7 +115,7 @@ def tails():
     assert covered(word('one') + word('two') + bytes(4))[0] == ['ok', 'one', 'two']
     false = pack('<IIQ', 0x2a2a, 16 + len(word('one')), 7)
     events, spans = covered(false + word('one') + bytes(4))
-    assert events == ['ok', 'one'] and [s['kind'] for s in spans if s.get('at')][-2:] == ['unreadable', 'partial']
+    assert events == ['ok', 'one'] and [s['kind'] for s in spans if s.get('at')][-2:] == ['unreadable', 'record']
     assert covered(pack('<II', 0x2a2a, 28) * 7000)[0] == ['ok']
     # The outer event is broken too: its first token, or its last size.
     broken = lambda block, last, end: block.__setitem__(last + 24, 0xee)

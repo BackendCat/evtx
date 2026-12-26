@@ -107,7 +107,7 @@ def unused():
     block[free + 3:free + 3 + len(records)] = records
     Path('unused.evtx').write_bytes(fx.header() + block)
     screen, account = run('--account-json', 'unused.evtx')
-    assert '2 events in 1 file' in screen and '2 older events lie there whole' in screen
+    assert '2 events in 1 file' in screen and '2 candidates in slack' in screen
     row = [json.loads(line) for line in account.splitlines() if '"unused"' in line]
     assert [(r['start'], r['end']) for r in row] == [(str(4096 + free), '69632')]
 

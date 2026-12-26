@@ -1,4 +1,4 @@
-use crate::{render, wide, word};
+use crate::{render, wide};
 use render::Format;
 use std::sync::{Mutex, mpsc};
 
@@ -9,19 +9,46 @@ pub type Span = (usize, usize, u8);
 // A record inside the bytes that another one claims behind its own event.
 // The framer sees only the outer record, so this label is not one of its.
 const HIDDEN: u8 = 255;
+use framing::STALE;
+
+#[derive(Clone, Copy)]
+pub struct Options {
+    pub mode: Format,
+    pub recover: bool,
+    pub summary: bool,
+    pub source: Option<&'static str>,
+}
+
+// The original spans still drive the header and sequence checks. Only
+// subdivide a slack span when asked. Never cross a chunk boundary.
+pub fn expand(b: &[u8], spans: &[Span]) -> Vec<Span> {
+    let mut parts = Vec::with_capacity(spans.len());
+    for &(at, end, label) in spans {
+        if label == framing::SLACK {
+            parts.extend(framing::slack(&b[..end], at));
+        } else {
+            parts.push((at, end, label));
+        }
+    }
+    parts
+}
 
 pub struct Event {
     pub span: Span,
     pub limit: usize,
     pub id: Option<u64>,
+    pub source: Option<&'static str>,
+    pub clear: u16,
+    pub summarize: bool,
+    pub original_id: Option<u64>,
     pub fault: Option<binxml::Fault>,
     /// All of the event is there, and something else stands for one value.
     pub repaired: bool,
     pub length: usize,
-    /// To the second, as in 2016-06-29 15:24:34.
+    /// UTC, with fractional seconds for the summary.
     pub time: Option<String>,
     /// What to decode next: a record hidden in the rest of this one.
-    pub hidden: Option<Span>,
+    pub next: Option<Span>,
 }
 
 pub struct Batch {
@@ -32,12 +59,12 @@ pub struct Batch {
 
 // The time that the event itself gives. The one in the record's header is
 // often zero in logs that were exported with a filter.
-fn time(root: &binxml::Element, written: u64) -> Option<String> {
+fn time(root: &binxml::Element, written: u64, precise: bool) -> Option<String> {
     for system in named(root, "System") {
         for created in named(system, "TimeCreated") {
             for (key, value) in &created.attributes {
                 if key == "SystemTime" {
-                    if let Some(text) = seconds(value) {
+                    if let Some(text) = seconds(value, precise) {
                         return Some(text);
                     }
                 }
@@ -47,7 +74,7 @@ fn time(root: &binxml::Element, written: u64) -> Option<String> {
     if written == 0 {
         return None;
     }
-    seconds(&binxml::filetime(written))
+    seconds(&binxml::filetime(written), precise)
 }
 
 fn named<'a>(from: &'a binxml::Element, name: &str) -> Vec<&'a binxml::Element> {
@@ -62,7 +89,7 @@ fn named<'a>(from: &'a binxml::Element, name: &str) -> Vec<&'a binxml::Element> 
     found
 }
 
-fn seconds(text: &str) -> Option<String> {
+fn seconds(text: &str, precise: bool) -> Option<String> {
     let head = text.as_bytes().get(..19)?;
     for (&b, &shape) in head.iter().zip(b"0000-00-00T00:00:00") {
         let fits = if shape == b'0' {
@@ -74,16 +101,58 @@ fn seconds(text: &str) -> Option<String> {
             return None;
         }
     }
-    Some(text[..19].replace('T', " "))
+    let mut stamp = text[..19].replace('T', " ");
+    if precise {
+        let tail = &text[19..];
+        let digits = tail.strip_suffix('Z').unwrap_or(tail);
+        let part = digits.strip_prefix('.').unwrap_or("");
+        if (!digits.is_empty() && part.is_empty()) || part.len() > 7
+            || !part.bytes().all(|c| c.is_ascii_digit()) {
+            return None;
+        }
+        stamp.push('.');
+        stamp.push_str(part);
+        for _ in part.len()..7 {
+            stamp.push('0');
+        }
+    }
+    Some(stamp)
 }
 
 // Tools that delete an event make the one before it longer. The removed one
 // lies whole in the added bytes. Its last size can be overwritten.
-fn hidden(b: &[u8], from: usize, end: usize) -> Option<usize> {
+pub fn candidate(b: &[u8], from: usize, end: usize, strict: bool) -> Option<usize> {
     (from..end.saturating_sub(27)).find(|&at| {
-        let size = word(b, at + 4) as usize;
-        word(b, at) == 0x2a2a && size >= 28 && size <= end - at
+        b[at] == 42 && framing::recovery(b, at, end, strict) != at
     })
+}
+
+fn text<'a>(parent: &'a binxml::Element, name: &str) -> Option<&'a str> {
+    let children = named(parent, name);
+    let [element] = children.as_slice() else { return None };
+    match element.children.as_slice() {
+        [binxml::Node::Text(value)] => Some(value.as_str()),
+        _ => None,
+    }
+}
+
+// Numbers are provider-specific. In System, event 104 may name a different
+// log as the target. Count notices in this file, without inferring the target.
+fn details(root: &binxml::Element) -> (u16, Option<u64>) {
+    let systems = named(root, "System");
+    let [system] = systems.as_slice() else { return (0, None) };
+    let id = text(system, "EventRecordID").and_then(|n| n.parse::<u64>().ok());
+    let providers = named(system, "Provider");
+    let [provider] = providers.as_slice() else { return (0, id) };
+    if !provider.attributes.iter().any(|(k, v)| k == "Name" && v.eq_ignore_ascii_case("Microsoft-Windows-Eventlog")) {
+        return (0, id);
+    }
+    let clear = match (text(system, "Channel"), text(system, "EventID")) {
+        (Some("Security"), Some("1102")) => 1102,
+        (Some("System"), Some("104")) => 104,
+        _ => 0,
+    };
+    (clear, id)
 }
 
 /// For the framed events of a block, and for the hidden ones. They have a budget
@@ -93,10 +162,10 @@ pub fn readers(b: &[u8]) -> [binxml::Chunk<'_>; 2] {
     [binxml::Chunk::new(b, 1), binxml::Chunk::new(b, 4)]
 }
 
-/// Reads the event of one span. Decode `hidden` of the result next, until
+/// Reads the event of one span. Decode `next` of the result next, until
 /// there is none: together they fill the span.
 pub fn decode(
-    mode: Format,
+    options: Options,
     file: &str,
     base: u64,
     b: &[u8],
@@ -104,20 +173,30 @@ pub fn decode(
     span: Span,
     line: &mut Vec<u8>,
 ) -> Event {
+    let mode = options.mode;
     let (start, end, label) = span;
+    let source = match label {
+        HIDDEN => Some("covered"),
+        STALE => Some("slack"),
+        _ => options.source,
+    };
     let mut event = Event {
         span,
         limit: end,
         id: None,
+        source,
+        clear: 0,
+        summarize: options.summary,
+        original_id: None,
         fault: None,
         repaired: false,
         length: 0,
         time: None,
-        hidden: None,
+        next: None,
     };
     let mut stop = end;
     if label == HIDDEN {
-        stop = start + word(b, start + 4) as usize;
+        stop = framing::recovery(b, start, end, false);
     } else if label == framing::SIZE_COPY {
         let limit = framing::torn(b, start, end);
         if limit == start {
@@ -125,34 +204,34 @@ pub fn decode(
         }
         event.limit = limit;
         stop = limit;
-    } else if label != framing::CANDIDATE {
+    } else if label != framing::CANDIDATE && label != STALE {
         return event;
     }
 
     let id = wide(b, start + 8);
     event.id = Some(id);
-    let reader = &mut readers[usize::from(label == HIDDEN)];
+    let reader = &mut readers[usize::from(label == HIDDEN || label == STALE)];
     let decoded = reader.read(start + 24, stop - 4, label == framing::SIZE_COPY);
     // An event that can't be read doesn't say where it ends.
     let rest = match &decoded {
         Ok(decoded) => decoded.rest.or((label == HIDDEN).then_some(stop)),
         Err(_) => Some(start + 4),
     };
-    if let Some(next) = rest.and_then(|from| hidden(b, from, end)) {
-        event.hidden = Some((next, end, HIDDEN));
+    if let Some(next) = rest.and_then(|from| candidate(b, from, end, false)) {
+        event.next = Some((next, end, HIDDEN));
         event.span.1 = next;
         event.limit = next;
     }
-    let mut decoded = match decoded {
+    if label == HIDDEN {
+        event.limit = event.limit.min(stop);
+    }
+    let decoded = match decoded {
         Ok(decoded) => decoded,
         Err(problem) => {
             event.fault = Some(problem);
             return event;
         }
     };
-    if label == HIDDEN {
-        decoded.fault = Some((start, "event hidden behind another"));
-    }
     // JSON holds every character, so only XML has to replace one.
     let xml = matches!(mode, Format::Xml);
     let mut repair = decoded.marks.repair;
@@ -162,7 +241,7 @@ pub fn decode(
     let written = wide(b, start + 16);
     let partial = decoded.fault.is_some() || repair.is_some();
     let offset = base + start as u64;
-    match render::record(line, mode, file, offset, id, written, &decoded.root, partial) {
+    match render::record(line, mode, file, offset, id, written, &decoded.root, partial, source) {
         Ok(()) => {
             // Escapes for the terminal can grow a line after rendering.
             render::quiet(line, xml);
@@ -173,7 +252,10 @@ pub fn decode(
             event.repaired = decoded.fault.is_none() && repair.is_some();
             event.fault = decoded.fault.or(repair);
             event.length = line.len();
-            event.time = time(&decoded.root, written);
+            event.time = time(&decoded.root, written, options.summary);
+            if options.summary {
+                (event.clear, event.original_id) = details(&decoded.root);
+            }
         }
         Err(reason) => event.fault = Some((start, reason)),
     }
@@ -182,15 +264,22 @@ pub fn decode(
 
 // Keep a bounded amount of pending output. On overflow leave the
 // entire chunk for the writer to decode one event at a time.
-fn prepare(mode: Format, file: &str, base: u64, b: &[u8], line: &mut Vec<u8>, emit: bool) -> Batch {
+fn prepare(options: Options, file: &str, base: u64, b: &[u8], line: &mut Vec<u8>, emit: bool) -> Batch {
     let spans = framing::chunk(b);
     let mut events = Vec::with_capacity(spans.len());
     let mut output = Vec::new();
     let mut readers = readers(b);
-    'spans: for &span in &spans {
+    let expanded;
+    let ranges = if options.recover {
+        expanded = expand(b, &spans);
+        &expanded
+    } else {
+        &spans
+    };
+    'spans: for &span in ranges {
         let mut next = Some(span);
         while let Some(span) = next {
-            let event = decode(mode, file, base, b, &mut readers, span, line);
+            let event = decode(options, file, base, b, &mut readers, span, line);
             if emit && output.len() + event.length > 512 * 1024 {
                 events.clear();
                 output.clear();
@@ -201,7 +290,7 @@ fn prepare(mode: Format, file: &str, base: u64, b: &[u8], line: &mut Vec<u8>, em
             if emit {
                 output.extend_from_slice(&line[..event.length]);
             }
-            next = event.hidden;
+            next = event.next;
             events.push(event);
         }
     }
@@ -213,14 +302,14 @@ fn prepare(mode: Format, file: &str, base: u64, b: &[u8], line: &mut Vec<u8>, em
 }
 
 pub type Ready = (u64, Vec<u8>, Batch);
-pub type Job = (u64, Vec<u8>, mpsc::Sender<Ready>);
+pub type Job = (u64, Vec<u8>, Options, mpsc::Sender<Ready>);
 
-pub fn worker(mode: Format, file: &str, jobs: &Mutex<mpsc::Receiver<Job>>, emit: bool) {
+pub fn worker(file: &str, jobs: &Mutex<mpsc::Receiver<Job>>, emit: bool) {
     let mut line = Vec::new();
     loop {
         let job = jobs.lock().unwrap().recv();
-        let Ok((base, bytes, reply)) = job else { break };
-        let batch = prepare(mode, file, base, &bytes, &mut line, emit);
+        let Ok((base, bytes, options, reply)) = job else { break };
+        let batch = prepare(options, file, base, &bytes, &mut line, emit);
         if reply.send((base, bytes, batch)).is_err() {
             break;
         }

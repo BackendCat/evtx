@@ -32,7 +32,7 @@ def check(files, xml=False, descriptors=()):
         accounts[path].append(row)
         if row.get('damage'):
             bad.add(path)
-            assert row['kind'] in ('error', 'unreadable', 'partial'), row
+            assert row['kind'] in ('error', 'unreadable', 'partial') or row.get('source') == 'covered', row
         if row['kind'] in ('error', 'unreadable', 'unused', 'partial', 'info'):
             assert row['reason'] and 0 <= int(row['at']) <= files[path], row
         if 'start' in row:
@@ -46,7 +46,7 @@ def check(files, xml=False, descriptors=()):
     lines = child.stdout.splitlines()
     assert len(lines) == len(records)
     if xml:
-        assert [line.startswith(b'<!-- partial -->') for line in lines] == [r[3] for r in records]
+        assert [b'<!-- partial -->' in line[:48] for line in lines] == [r[3] for r in records]
         return accounts, bad, [ET.fromstring(line) for line in lines]
     events = [json.loads(line) for line in lines]
     assert records == [(r['file'], r['offset'], r['id'], r.get('partial', False)) for r in events]

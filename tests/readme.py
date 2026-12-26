@@ -66,5 +66,5 @@ if len(sys.argv) > 1:
         run = subprocess.run([program, '--jsonl', examples / f'{name}-Security.evtx'], capture_output=True, text=True)
         events += [e for e in map(json.loads, run.stdout.splitlines()) if e['id'] == '105' and
                    (name == 'pre' or e['offset'] == '74288')]
-    assert len(events) == 2 and events[0]['tree'] == events[1]['tree'] and events[1]['partial']
+    assert len(events) == 2 and events[0]['tree'] == events[1]['tree'] and events[1]['hidden'] and 'partial' not in events[1]
     print(len(blocks) // 2, 'examples of README.md give what it shows')

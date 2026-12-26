@@ -6,6 +6,7 @@ mod files;
 mod flat;
 mod overview;
 mod render;
+mod summary;
 use batch::CHUNK;
 use render::Format;
 use std::collections::VecDeque;
@@ -17,15 +18,18 @@ use account::{Account, Listing};
 use std::fs::{self, File};
 use std::io::{self, BufWriter, Read, Stdout, Write};
 
-pub const VERSION: &str = "0.1.0";
+pub const VERSION: &str = "0.2.0";
 
 const USAGE: &str = "usage: evtx [OPTION...] FILE|FOLDER...
 
 Reads Windows event logs (.evtx). In a folder it takes every .evtx file, also
 in folders below. Without an option it says what is there and what is damaged.
 
+  --summary        one tab-separated row per file with gaps, time reversals and clears
+  --recover        also decode records in slack (can include stale copies)
+  --carve          scan for raw chunks without a file header (status at least 1)
   --flat           write the events as JSON fields, then a last line that counts them
-  --jsonl          write them as JSON trees that keep the order of everything
+  --jsonl, --json  write them as JSON trees that keep the order of everything
   --xml            write them as XML, one document on each line
   --account        say on stderr what each byte of the files is
   --account-json   the same, one JSON object on each line
@@ -52,7 +56,8 @@ struct Dump {
     account: Account,
     output: BufWriter<Stdout>,
     output_failed: bool,
-    mode: Format,
+    options: batch::Options,
+    carve: bool,
     line: Vec<u8>,
 }
 
@@ -79,7 +84,7 @@ impl Dump {
         let written = event.length != 0;
         let partial = (written && event.fault.is_some()).then_some(event.repaired);
         if written {
-            self.account.event(event.time, partial.is_some());
+            self.account.event(&event);
         }
         self.account.span(
             file,
@@ -89,6 +94,7 @@ impl Dump {
             event.id,
             event.fault,
             partial,
+            event.id.and(event.source),
         )?;
         if event.limit < end {
             self.account.span(
@@ -97,7 +103,12 @@ impl Dump {
                 base,
                 (event.limit, end, label),
                 None,
-                Some((event.limit, "gap after torn frame")),
+                Some((event.limit, if event.source == Some("covered") {
+                    "bytes after hidden record"
+                } else {
+                    "gap after torn frame"
+                })),
+                None,
                 None,
             )?;
         }
@@ -112,15 +123,21 @@ impl Dump {
         b: &[u8],
         batch: batch::Batch,
     ) -> io::Result<()> {
-        sequence.chunk(&mut self.account, file, base, b, &batch.spans)?;
+        sequence.chunk(&mut self.account, file, base, b, &batch.spans, self.carve)?;
         if batch.events.is_empty() {
             let mut readers = batch::readers(b);
-            for span in batch.spans {
+            let options = self.options(sequence, base);
+            let spans = if options.recover {
+                batch::expand(b, &batch.spans)
+            } else {
+                batch.spans
+            };
+            for span in spans {
                 let mut next = Some(span);
                 while let Some(span) = next {
                     let event =
-                        batch::decode(self.mode, file, base, b, &mut readers, span, &mut self.line);
-                    next = event.hidden;
+                        batch::decode(options, file, base, b, &mut readers, span, &mut self.line);
+                    next = event.next;
                     if self.wanted() {
                         if let Err(error) = self.output.write_all(&self.line[..event.length]) {
                             self.output_error(file, error)?;
@@ -143,6 +160,12 @@ impl Dump {
             }
         }
         Ok(())
+    }
+
+    fn options(&self, sequence: &check::Sequence, base: u64) -> batch::Options {
+        let mut options = self.options;
+        options.source = if self.carve { Some("carved") } else { sequence.source(base) };
+        options
     }
 
     // A reply channel per chunk gives the writer a physical ordering
@@ -173,12 +196,12 @@ impl Dump {
                 sequence.header(&mut self.account, path, size, block)?;
                 for span in framing::header(block) {
                     self.account
-                        .span(path, block, base, span, None, None, None)?;
+                        .span(path, block, base, span, None, None, None, None)?;
                 }
             } else if let Some(sender) = &jobs {
                 let (tx, rx) = mpsc::channel();
                 bytes.truncate(used);
-                if sender.send((base, bytes, tx)).is_err() {
+                if sender.send((base, bytes, self.options(&sequence, base), tx)).is_err() {
                     return self
                         .account
                         .note(path, base, "chunk worker unavailable", Failure);
@@ -234,6 +257,57 @@ impl Dump {
         Ok(())
     }
 
+    // One sliding window. Keep 51 bytes so the signature and free offset
+    // may straddle reads. A plausible chunk owns its bytes, even on a cut.
+    fn scan(&mut self, path: &str, size: u64, input: &mut File) -> io::Result<()> {
+        self.account.note(path, 0, "raw chunk scan", Damage)?;
+        let mut bytes = vec![0u8; CHUNK];
+        let mut base = 0u64;
+        let mut used = 0;
+        let mut failed = false;
+        while base < size {
+            let request = (size - base).min(CHUNK as u64) as usize;
+            while used < request && !failed {
+                match input.read(&mut bytes[used..request]) {
+                    Ok(0) | Err(_) => failed = true,
+                    Ok(n) => used += n,
+                }
+            }
+            if used == 0 {
+                break;
+            }
+            let b = &bytes[..used];
+            let head = (0..used.saturating_sub(51)).find(|&i| {
+                b[i] == b'E' && &b[i..i + 8] == b"ElfChnk\0"
+                    && word(b, i + 40) == 128 && (512..=65536).contains(&word(b, i + 48))
+            });
+            let step = if head == Some(0) {
+                let batch = batch::Batch {
+                    spans: framing::chunk(b),
+                    events: Vec::new(),
+                    bytes: Vec::new(),
+                };
+                self.chunk(&mut check::Sequence::default(), path, base, b, batch)?;
+                used
+            } else {
+                let gap = head.unwrap_or(if used == CHUNK { used - 51 } else { used });
+                self.account.span(path, b, base, (0, gap, account::OUTSIDE),
+                                  None, None, None, None)?;
+                gap
+            };
+            bytes.copy_within(step..used, 0);
+            used -= step;
+            base += step as u64;
+        }
+        self.account.end(path, base)?;
+        if failed {
+            self.account.note(path, base, "incomplete read", Failure)?;
+        } else if !matches!(input.read(&mut bytes[..1]), Ok(0)) {
+            self.account.note(path, base, "unexpected data or read error after file size", Failure)?;
+        }
+        Ok(())
+    }
+
     fn file(&mut self, path: &str) -> io::Result<()> {
         self.account.begin(path);
         let size = match fs::metadata(path) {
@@ -248,6 +322,9 @@ impl Dump {
         if size == 0 {
             return self.account.note(path, 0, "missing file header", Damage);
         }
+        if self.carve {
+            return self.scan(path, size, &mut input);
+        }
         let lanes = if size <= 4096 + 4 * CHUNK as u64 {
             1
         } else {
@@ -259,7 +336,6 @@ impl Dump {
         if lanes == 1 {
             return self.read(path, size, &mut input, None, 0);
         }
-        let mode = self.mode;
         let emit = self.wanted();
         let (tx, rx) = mpsc::channel();
         let jobs = Mutex::new(rx);
@@ -267,7 +343,7 @@ impl Dump {
             let mut workers = 0;
             for _ in 0..lanes {
                 if thread::Builder::new()
-                    .spawn_scoped(scope, || batch::worker(mode, path, &jobs, emit))
+                    .spawn_scoped(scope, || batch::worker(path, &jobs, emit))
                     .is_err()
                 {
                     break;
@@ -297,7 +373,10 @@ fn run() -> io::Result<u8> {
     let mut dump = Dump {
         events: false,
         output_failed: false,
-        mode: Format::Json,
+        options: batch::Options {
+            mode: Format::Json, summary: false, recover: false, source: None,
+        },
+        carve: false,
         line: Vec::new(),
         account: Account::new(),
         output: BufWriter::new(io::stdout()),
@@ -314,19 +393,27 @@ fn run() -> io::Result<u8> {
         if options && path.starts_with("-") {
             let format = match path {
                 "--xml" => Some(Format::Xml),
-                "--jsonl" => Some(Format::Json),
+                "--jsonl" | "--json" => Some(Format::Json),
                 "--flat" => Some(Format::Flat),
                 _ => None,
             };
             if let Some(format) = format {
-                if dump.events {
-                    return refuse("only one of --flat, --jsonl and --xml can be given");
+                if dump.events || dump.options.summary {
+                    return refuse("only one of --summary, --flat, --jsonl and --xml can be given");
                 }
                 dump.events = true;
-                dump.mode = format;
+                dump.options.mode = format;
                 continue;
             }
             match path {
+                "--recover" => dump.options.recover = true,
+                "--carve" => dump.carve = true,
+                "--summary" => {
+                    if dump.events {
+                        return refuse("only one of --summary, --flat, --jsonl and --xml can be given");
+                    }
+                    dump.options.summary = true;
+                }
                 "--account" => dump.account.listing = Listing::Text,
                 "--account-json" => dump.account.listing = Listing::Json,
                 "--" => options = false,
@@ -380,7 +467,11 @@ fn run() -> io::Result<u8> {
             dump.account.say(text.as_bytes())?;
         }
     } else {
-        let text = overview::screen(logs, &found, &given);
+        let text = if dump.options.summary {
+            overview::summary(&mut dump.account.logs)
+        } else {
+            overview::screen(logs, &found, &given)
+        };
         if dump.output.write_all(text.as_bytes()).is_err() || dump.output.flush().is_err() {
             dump.account.failed = true;
         }
@@ -393,7 +484,7 @@ fn run() -> io::Result<u8> {
     };
     // A downstream reader must distinguish a completed scan from a prefix.
     // All event buffers and the independent account have flushed here.
-    if matches!(dump.mode, Format::Flat) && !dump.output_failed {
+    if matches!(dump.options.mode, Format::Flat) && !dump.output_failed {
         let records: u64 = dump.account.logs.iter().map(|log| log.events).sum();
         let end = format!("{{\"__end\":\"evtx\",\"records\":{},\"status\":{}}}\n", records, status);
         dump.output.write_all(end.as_bytes())?;

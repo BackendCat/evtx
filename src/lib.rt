@@ -309,3 +309,87 @@ pub fn torn(bytes: &[u8], start: usize, stop: usize) -> usize
     }
     start + n
 }
+
+// Test one proposed recovery start. The caller scans a bounded parent span.
+// An enclosing record may have overwritten a nested record's final size.
+// Slack has no such excuse, so require the repeated size there.
+pub fn recovery(bytes: &[u8], start: usize, stop: usize, strict: bool) -> usize
+    ensures accepted {
+        (result ≡ start) ⊎
+        ((start + 28 ≤ result) × (result ≤ stop) × (stop ≤ length bytes.now)
+        × (specs.word bytes.now start ≡ 10794)
+        × (specs.word bytes.now (start + 4) + start ≡ result)
+        × (strict ≡ true → specs.Framed bytes.now start result))
+    }
+    ensures kept {
+        stop ≤ length bytes.now → start + 28 ≤ stop → specs.word bytes.now start ≡ 10794 →
+        28 ≤ specs.word bytes.now (start + 4) →
+        start + specs.word bytes.now (start + 4) ≤ stop →
+        (strict ≡ true → specs.word bytes.now (start + specs.word bytes.now (start + 4) - 4) ≡ specs.word bytes.now (start + 4)) →
+        result ≡ start + specs.word bytes.now (start + 4)
+    }
+{
+    if stop > bytes.len() || start > stop || stop - start < 28 {
+        return start;
+    }
+    if word(bytes, start) != 0x2a2a {
+        return start;
+    }
+    let size = word(bytes, start + 4) as usize;
+    if size < 28 || size > stop - start {
+        return start;
+    }
+    let limit = start + size;
+    if strict && word(bytes, limit - 4) as usize != size {
+        return start;
+    }
+    limit
+}
+
+#[test]
+fn recovery_bounds()
+    panics_only_if { ⊤ }
+{
+    let mut b = [0u8; 30];
+    b[1] = 42;
+    b[2] = 42;
+    b[5] = 28;
+    assert!(recovery(&b, 1, 28, false) == 1);
+    assert!(recovery(&b, 1, 29, false) == 29);
+    assert!(recovery(&b, 1, 29, true) == 1);
+    b[25] = 28;
+    assert!(recovery(&b, 1, 30, true) == 29);
+}
+
+// Refine the final SLACK span only. Membership in a log, the meaning
+// of a shared template and the decoded fields are separate questions.
+pub const STALE: u8 = 254;
+
+pub fn slack(bytes: &[u8], start: usize) -> Vec<(usize, usize, u8)>
+    ensures spans { start ≤ length bytes.now → specs.Covers start (length bytes.now) result }
+    ensures labels { specs.Recovered bytes.now result }
+{
+    let mut parts = Vec::new();
+    if start > bytes.len() {
+        return parts;
+    }
+    let mut gap = start;
+    let mut pos = start;
+    while pos < bytes.len() {
+        let end = recovery(bytes, pos, bytes.len(), true);
+        if end == pos {
+            pos += 1;
+        } else {
+            if gap < pos {
+                parts.push((gap, pos, SLACK));
+            }
+            parts.push((pos, end, STALE));
+            pos = end;
+            gap = end;
+        }
+    }
+    if gap < pos {
+        parts.push((gap, pos, SLACK));
+    }
+    parts
+}

@@ -41,7 +41,7 @@ def count(command):
             faults = [row for row in map(json.loads, account) if 'reason' in row]
             reasons = {(row.get('damage', False), row['reason']) for row in faults}
             # evtx_dump doesn't look behind an event.
-            lines -= sum(row['reason'] == 'event hidden behind another' and row['kind'] == 'partial' for row in faults)
+            lines -= sum(row.get('source') == 'covered' and row['kind'] in ('record', 'partial') for row in faults)
             assert status == int(any(flag for flag, _ in reasons)), (command, status, reasons)
         else:
             reasons = set()

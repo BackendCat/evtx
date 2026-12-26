@@ -56,7 +56,7 @@ if __name__ == '__main__':
     assert lines[0]['end'] == lines[1]['start'] == lines[1]['at'] == str(place)
     event = lambda run: [e for e in map(json.loads, run.stdout.splitlines()) if e['offset'] == str(place)]
     (old,), (found,) = event(before), event(after)
-    assert found.pop('partial') is True and found == old | {'file': output}
+    assert found == old | {'file': output, 'hidden': True, 'source': 'covered'}
     for other in others:
         run = subprocess.run([other, output], capture_output=True, text=True)
         print(Path(other).name, 'status', run.returncode, 'stderr', repr(run.stderr[:200]))

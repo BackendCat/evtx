@@ -11,6 +11,9 @@ pub fn explain(why: &str) -> &'static str {
         "oldest chunk follows the newest" => {
             "the log was full and went round: its newest events stand before the oldest"
         }
+        "raw chunk scan" => "raw scan without a file header. Chunks may belong to different logs",
+        "outside chunk" => "bytes outside recognized chunks",
+        "event in slack" => "events in unused space. They can be old copies",
         "nonzero slack" => "old bytes behind the last event of a block",
         "file declares no CRC" | "chunk declares no CRC" => {
             "no checksums: nobody can tell whether bytes were changed"
@@ -70,7 +73,7 @@ pub fn explain(why: &str) -> &'static str {
             "an event is followed by hidden bytes. Tools that delete events leave this"
         }
         "event hidden behind another" => {
-            "a whole event is hidden there, probably a removed one. --flat shows it, marked partial"
+            "a record covers another event. Look for __hidden in --flat"
         }
         "record size" | "record size copy" | "record signature" | "short record" => {
             "a broken event. If some of it could be read, it is marked partial"

@@ -105,11 +105,15 @@ def compare(readers, path, count):
         assert (shown['__file'], shown['__offset'], shown['__id']) == (str(path), at, whole['id'])
         partial = whole.get('partial', False)
         assert ('__partial' in shown) == partial, (path, at, 'flat mark')
+        assert shown.get('__source') == whole.get('source')
+        assert (shown.get('__hidden') == 'true') == whole.get('hidden', False)
+        if 'source' in whole:
+            assert line.startswith(f"<!-- {whole['source']} -->".encode())
         controls = {v for v in values(whole['tree']) if named(v) != v}
         for value in controls:
             assert value in shown.values() or any(value in key for key in shown), (path, at, 'flat control')
         odd = bool(controls)
-        assert line.startswith(HALF) == (odd or partial), (path, at, 'XML mark')
+        assert (HALF in line[:48]) == (odd or partial), (path, at, 'XML mark')
         expected.append((at, whole['id'], partial, odd))
         count['events'] += 1
         count['with controls'] += odd
