@@ -64,7 +64,7 @@ charge in the right place. Only the CLI joins these parts and handles files.
 | The overview reports an event count and time range when times are available, and flags damage near the affected file. | tests | `tests/readme.py`, `tests/screen.py` `folders` |
 | Hidden and partial are independent. A repaired hidden event has both. An event from slack is never called hidden, and slack that can't be read is no damage. | tests | `tests/triage.py`, `tests/streams.py` |
 | A summary includes failed paths, counts forward jumps, clock reversals and provider-specific clear notices, and gives the largest reversal and the first and last number. | tests | `tests/triage.py` |
-| Of thirteen edits of a healthy log with repaired checksums, the summary shows [those that the table names](triage.md#what-an-edit-leaves). Four leave nothing but a smaller last number. | tests | `tests/edits.py` |
+| Of fourteen edits of a healthy log with repaired checksums, the summary shows [those that the table names](triage.md#what-an-edit-leaves). Some leave nothing. | tests | `tests/edits.py` |
 | Offsets beyond 4 GiB survive in JSON. | tests | `tests/hostile.py` `four_gigabytes` with a sufficient file size limit |
 
 Flat event metadata comes from the CLI. It prefixes log keys starting with

@@ -81,7 +81,7 @@ repairs all checksums. A tool that does this well leaves no damage.
 | | new everywhere | **0** | **Nothing** |
 | The first block removed | as they were, or new in the headers | **0** | `first_id` is 92 |
 | | new everywhere | **0** | **Nothing** |
-| The last three events or the last block removed | as they were | **0** | **Nothing**, but for a lower `last_id` |
+| The last three events or the last block removed | as they were | **0** | **Nothing**, but for a lower `last_id`. If the bytes were not wiped, [`--recover`](#recovery) finds the events. |
 
 So a clean row can't clear a log. Compare `first_id`, `last_id` and `events`
 with an earlier copy, a backup or forwarded events of the same computer.
@@ -131,6 +131,9 @@ evtx --carve --recover --json cut.bin > cut.jsonl
 - An event from slack is no removed event by itself. It can be a copy of a
   live one, older than the first live one, or of another log. First look
   for its number and time among the live events of the same channel.
+- **An old event of the log's own channel with a number above `last_id` is
+  different.** It stays if somebody cuts off the last events and doesn't wipe
+  them. The six healthy sets have none among 6223 old events.
 - `--carve` searches at any alignment for `ElfChnk` followed by NUL, header
   size 128 and free offset 512 through 65536. A match takes the next
   65536 bytes or the remaining input on a cut. An earlier false match can

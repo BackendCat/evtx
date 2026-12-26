@@ -3,6 +3,7 @@
 docs/triage.md has the same table. It says which edits leave nothing to see.
 usage: edits.py EVTX samples/security.evtx
 """
+import json
 from pathlib import Path
 from struct import pack_into, unpack_from
 import subprocess
@@ -37,10 +38,11 @@ def cover(block, number, zero=False):
         block[gone - 4:gone + b - 4] = bytes(b)
 
 
-def cut(block, count):
+def cut(block, count, wipe=True):
     """The last records of a block, and what its tables know of them."""
     at, free = records(block)[-count][0], unpack_from('<I', block, 48)[0]
-    block[at:free] = bytes(free - at)
+    if wipe:
+        block[at:free] = bytes(free - at)
     pack_into('<I', block, 48, at)
     for link in range(128, 512, 4):
         if unpack_from('<I', block, link)[0] >= at:
@@ -118,5 +120,11 @@ assert differs(lambda log: log.pop(0), 'headers') == {'first_id': start + 1}
 assert differs(lambda log: log.pop(0), 'all') == {'last_id': total - start}
 end = len(records(blocks()[-1]))
 assert differs(lambda log: cut(log[-1], 3)) == {'last_id': total - 3}
+# If their bytes stay, --recover finds them, with numbers above the last one.
+assert differs(lambda log: cut(log[-1], 3, wipe=False)) == {'last_id': total - 3}
+run = subprocess.run([program, '--recover', '--flat', 'edited.evtx'], capture_output=True, text=True, timeout=30)
+later = [event for event in map(json.loads, run.stdout.splitlines()[:-1]) if int(event['EventRecordID']) > total - 3]
+assert [(event['EventRecordID'], event['__source']) for event in later] == [
+    (str(number), 'slack') for number in range(total - 2, total + 1)]
 assert differs(lambda log: log.pop()) == {'last_id': total - end}
-print(f'13 edits of a log with {total} events, {start} of them in the first block and {end} in the last')
+print(f'14 edits of a log with {total} events, {start} of them in the first block and {end} in the last')
