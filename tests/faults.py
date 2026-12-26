@@ -1,0 +1,105 @@
+"""Plants faults in the code, one at a time. The proofs have to refuse it, or a test has to find it.
+
+usage: faults.py SAMPLES [NAME...]
+It edits the files of this checkout and puts them back, so it wants a clean one.
+EVTX_BUILD is the command that builds a label (bazel build), and EVTX_LABEL goes
+before the label. EVTX_FETCH is a command that prints the path of the built program.
+"""
+
+import os
+from pathlib import Path
+import shlex
+import subprocess
+import sys
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[1]
+PROOF, FRAME, DOC = '//:framing', 'src/lib.rt', 'document/src/lib.rt'
+CLI = '//cli:evtx'
+
+# Name, file, text, text with the fault, label, and the test that finds it or what the refusal says.
+FAULTS = [
+    ('a byte between two spans is left out', FRAME,
+     'spans.push((at, next, label));', 'spans.push((at, next - 1, label));', PROOF, '`chunk`'),
+    ('live bytes are called unused', FRAME,
+     '    if at >= free {', '    if at + 64 >= free {', PROOF, '`step`'),
+    ('the last record of a chunk is refused', FRAME,
+     'size > end - at', 'size >= end - at', PROOF, '`frame`'),
+    ('a wrong second size is taken', FRAME,
+     'if word(bytes, next - 4) as usize != size {', 'if false {', PROOF, '`frame`'),
+    ('a wrong checksum over the records goes by', FRAME,
+     '            return EVENTS_CRC;', '            return CHUNK_HEADER;', PROOF, '`metadata`'),
+    ('one step of the CRC is wrong', FRAME,
+     '(x >> 1) ^ 0xedb88320', '(x >> 1) ^ 0xedb88321', PROOF, '`turn`'),
+    ('a quote in a text ends the JSON string', 'quoting/src/lib.rt',
+     '    if b == 34 {\n        out.extend_from_bytes(b"\\\\\\"");\n    } else if b == 92', '    if b == 92',
+     '//quoting', '`json`'),
+    ('a template may call itself', DOC,
+     'if seen(active, p)', 'if false', '//document', '`'),
+    ('hidden bytes behind an event are not told', 'binxml/src/decode.rs',
+     '                        self.fault.get_or_insert(fault);\n', '', CLI, 'screen.py'),
+    ('a repaired value hides a fault', 'cli/src/batch.rs',
+     'decoded.fault.is_none() && decoded.repair.is_some()', 'decoded.repair.is_some()', CLI, 'screen.py'),
+    ('a gap between two chunks is not told', 'cli/src/check.rs',
+     'a.note(file, base + 8, "chunk out of sequence", Damage)?;', '', CLI, 'damage.py'),
+    ('unreadable bytes are only a note', 'cli/src/account.rs',
+     '_ => ("unreadable", Some(reason(block, start, code)), Level::Damage)',
+     '_ => ("unreadable", Some(reason(block, start, code)), Level::Info)', CLI, 'damage.py'),
+    ('removed newest events are not told', 'cli/src/check.rs',
+     'if self.next_id > newest.saturating_add(1)', 'if self.next_id > newest.saturating_add(100)', CLI, 'screen.py'),
+    ('a control character reaches the terminal', 'cli/src/render.rs',
+     '[0xc2, c @ 0x80..=0x9f, ..] => Some((2, c as u32)),', '', CLI, 'screen.py'),
+    ('small records may grow without a limit', 'binxml/src/decode.rs',
+     'self.work -= work - decoder.work;', '', CLI, 'hostile.py'),
+    ('the flat view drops a second field of one name', 'cli/src/sigma.rs',
+     '            if self.strict {\n                return Err("duplicate', '            if !self.strict {\n                return Ok(());\n            }\n            if self.strict {\n                return Err("duplicate', CLI, 'projection.py'),
+    ('chunks are written in the order in which they are ready', 'cli/src/main.rs',
+     'pending.pop_front().unwrap().recv()', 'pending.pop_back().unwrap().recv()', CLI, 'order.py'),
+]
+
+
+def build(label):
+    command = shlex.split(os.environ.get('EVTX_BUILD', 'bazel build --noshow_progress'))
+    run = subprocess.run([*command, os.environ.get('EVTX_LABEL', '') + label], cwd=ROOT,
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+    return run.returncode, run.stdout
+
+
+def main(samples, *names):
+    changed = subprocess.run(['git', 'status', '--porcelain'], cwd=ROOT, capture_output=True, text=True)
+    if changed.stdout:
+        sys.exit('this checkout has changes. The faults go into its files, so take a clean one')
+    missed = 0
+    for name, file, old, new, label, expected in FAULTS:
+        if names and name not in names:
+            continue
+        path = ROOT / file
+        text = path.read_text()
+        assert text.count(old) >= 1, (name, 'text not found')
+        try:
+            path.write_text(text.replace(old, new, 1))
+            code, said = build(label)
+        finally:
+            path.write_text(text)
+        if label != CLI:
+            found = code != 0 and "error: " in said and "doesn't prove" in said and expected in said
+            how = 'refused by the proof of ' + expected.strip('`') if found else 'NOT REFUSED'
+        elif code != 0:
+            found, how = False, 'does not build, so it shows nothing:\n' + said[-1500:]
+        else:
+            fetch = os.environ.get('EVTX_FETCH', 'echo bazel-bin/cli/evtx')
+            program = subprocess.run(shlex.split(fetch), cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
+            program = str((ROOT / program).resolve())
+            arguments = [program, samples] if expected == 'order.py' else [program]
+            with tempfile.TemporaryDirectory() as work:
+                run = subprocess.run([sys.executable, ROOT / 'tests' / expected, *arguments], cwd=work,
+                                     capture_output=True, text=True, timeout=600)
+            found = run.returncode != 0 and 'AssertionError' in run.stderr
+            how = f'found by {expected}' if found else 'NOT FOUND\n' + run.stderr[-800:]
+        missed += not found
+        print(f'{name}: {how}', flush=True)
+    sys.exit(f'{missed} faults went by' if missed else 0)
+
+
+if __name__ == '__main__':
+    main(str(Path(sys.argv[1]).resolve()), *sys.argv[2:])
