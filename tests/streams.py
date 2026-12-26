@@ -1,4 +1,4 @@
-"""Cross-check both JSON streams and the documented Sigma example."""
+"""Cross-check both JSON streams and the documented flat example."""
 
 from collections import Counter
 import json
@@ -51,12 +51,20 @@ def read(binary, mode, path):
         start = end
     assert start == len(raw)
     assert child.returncode == int(bool(errors))
-    for (at, number, partial), line in zip(expected, child.stdout.splitlines(), strict=True):
+    lines = child.stdout.splitlines()
+    if mode == '--flat':
+        assert json.loads(lines.pop(), object_pairs_hook=unique) == {
+            '__end': 'evtx', 'records': len(expected), 'status': child.returncode}
+    for (at, number, partial), line in zip(expected, lines, strict=True):
         row = json.loads(line, object_pairs_hook=unique)
-        if mode == '--sigma':
-            assert not partial
+        if mode == '--flat':
+            assert '__end' not in row and ('__partial' in row) == partial
             assert (row['__file'], row['__offset'], row['__id']) == (path.name, at, number)
-            assert all(type(v) is (int if k == 'EventID' else str) for k, v in row.items())
+            for key, value in row.items():
+                if key == 'EventID':
+                    assert type(value) is int or (partial and value == '[missing]'), row
+                else:
+                    assert type(value) is str
             if path.name == 'types.evtx' and number == '45':
                 design = (Path(__file__).resolve().parents[1] / 'docs/json.md').read_text()
                 assert line.decode() in design
@@ -71,7 +79,7 @@ def main(binary, samples):
     paths = sorted(samples.rglob('*.evtx'))
     assert paths
     print(len(paths), 'files')
-    for mode in ['--jsonl', '--sigma']:
+    for mode in ['--jsonl', '--flat']:
         total, refused = 0, 0
         errors = Counter()
         for path in paths:

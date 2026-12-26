@@ -24,7 +24,7 @@ def run(path, mode, affinity, out=subprocess.PIPE, err=subprocess.PIPE):
 
 
 def compare(path):
-    for mode in ['--xml', '--jsonl', '--flat', '--sigma']:
+    for mode in ['--xml', '--jsonl', '--flat']:
         baseline = run(path, mode, {min(cpus)})
         assert baseline[0] in (0, 1), baseline[2][-300:]
         assert run(path, mode, cpus) == baseline, (path, mode)

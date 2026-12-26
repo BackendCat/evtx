@@ -46,3 +46,39 @@ with open('/dev/full', 'wb') as full:
         assert sum(x.get('end') == '69632' for x in entries) == count
         assert any('output failure' in x.get('reason', '') for x in entries)
 print('I/O failure and argument checks passed')
+
+
+def completed(paths, status, count):
+    p = invoke('--flat', '--account-json', '--', *paths, status=status)
+    lines = p.stdout.splitlines(keepends=True)
+    assert lines.pop() == (f'{{"__end":"evtx","records":{count},"status":{status}}}\n').encode()
+    assert len(lines) == count and all('__end' not in json.loads(line) for line in lines)
+    assert len([x for x in rows(p) if x['kind'] in ('record', 'partial')]) == count
+
+
+empty = Path('empty.evtx')
+empty.write_bytes(b'')
+completed([sample, sample], 0, 4)
+completed([empty], 1, 0)
+completed([empty, sample], 1, 2)
+completed([sample, 'missing.evtx', empty], 2, 2)
+completed(['missing.evtx'], 2, 0)
+
+# A failed account cannot leave a success marker on the event stream.
+with open('/dev/full', 'wb') as full:
+    p = invoke('--flat', '--account-json', '--', sample, err=full)
+    assert p.stdout and b'__end' not in p.stdout
+    invoke('--flat', empty, out=full)  # The first output is the trailer itself.
+
+# Enough records to fill the pipe before the writer can queue the trailer.
+cmd = [binary, '--flat', '--', *([sample] * 500)]
+with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as child:
+    assert b'__file' in child.stdout.readline()
+    child.stdout.close()
+    assert child.wait(timeout=10) == 2
+with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as child:
+    assert b'__file' in child.stdout.readline()
+    child.kill()
+    remaining, _ = child.communicate(timeout=10)
+    assert b'__end' not in remaining
+print('flat count, status and interrupted stream checks passed')

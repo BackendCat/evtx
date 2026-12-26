@@ -18,9 +18,6 @@ struct Flat<'a> {
     out: &'a mut Vec<u8>,
     keys: Vec<String>,
     unnamed: usize,
-    // For rules a field that is taken or reserved refuses the event. For
-    // people the field gets another name, and no event is left out.
-    strict: bool,
 }
 
 fn system_key(key: &str) -> bool {
@@ -50,13 +47,10 @@ fn system_key(key: &str) -> bool {
 impl Flat<'_> {
     fn field(&mut self, key: &str, value: &str, numeric: bool) -> Status {
         if self.keys.len() >= 1024 || key.len() > 4096 {
-            return Err("Sigma field limit");
+            return Err("flat field limit");
         }
         let mut key = key.to_string();
         if self.keys.contains(&key) {
-            if self.strict {
-                return Err("duplicate Sigma field");
-            }
             let mut n = 2;
             while self.keys.contains(&format!("{}#{}", key, n)) {
                 n += 1;
@@ -76,8 +70,6 @@ impl Flat<'_> {
         };
         if let Some(id) = number {
             self.out.extend_from_slice(id.to_string().as_bytes());
-        } else if numeric && self.strict {
-            return Err("invalid System EventID");
         } else {
             string(self.out, value);
         }
@@ -85,6 +77,15 @@ impl Flat<'_> {
             return Err("output limit");
         }
         Ok(())
+    }
+
+    // Only the envelope can supply __end, __partial or other metadata.
+    // A direct child, a System field or even an attribute can also form a key.
+    fn value(&mut self, key: &str, value: &str, numeric: bool) -> Status {
+        if key.starts_with("__") {
+            return self.field(&format!("Event.{}", key), value, numeric);
+        }
+        self.field(key, value, numeric)
     }
 
     fn data(&mut self, item: &Element) -> Status {
@@ -100,9 +101,6 @@ impl Flat<'_> {
             self.element(item, &key, Scope::Data)
         } else {
             if system_key(label) || label.starts_with("__") {
-                if self.strict {
-                    return Err("reserved Sigma field");
-                }
                 return self.element(item, &format!("EventData.{}", label), Scope::Data);
             }
             self.element(item, label, Scope::Data)
@@ -111,7 +109,7 @@ impl Flat<'_> {
 
     fn element(&mut self, item: &Element, path: &str, scope: Scope) -> Status {
         if path.len() > 4096 {
-            return Err("Sigma field path limit");
+            return Err("flat field path limit");
         }
         let system = matches!(scope, Scope::Header);
         let named = matches!(scope, Scope::Data);
@@ -127,7 +125,7 @@ impl Flat<'_> {
             } else {
                 format!("{}.@{}", path, key)
             };
-            self.field(&attr, value, false)?;
+            self.value(&attr, value, false)?;
             attributed = true;
         }
         for child in &item.children {
@@ -140,11 +138,6 @@ impl Flat<'_> {
                             let kind = match e.name.as_str() {
                                 "System" => Scope::System,
                                 "EventData" => Scope::Payload,
-                                key if self.strict
-                                    && (system_key(key) || key.starts_with("__")) =>
-                                {
-                                    return Err("reserved Sigma field");
-                                }
                                 _ => Scope::Nested,
                             };
                             self.element(e, &e.name, kind)?;
@@ -160,7 +153,7 @@ impl Flat<'_> {
             }
         }
         if !text.is_empty() || (!nested && (!attributed || named)) {
-            self.field(path, &text, system && path == "EventID")?;
+            self.value(path, &text, system && path == "EventID")?;
         }
         Ok(())
     }
@@ -173,7 +166,6 @@ pub fn record(
     id: u64,
     written: u64,
     tree: &Element,
-    strict: bool,
     partial: bool,
 ) -> Status {
     out.push(b'{');
@@ -181,7 +173,6 @@ pub fn record(
         out,
         keys: Vec::new(),
         unnamed: 0,
-        strict,
     };
     flat.field("__file", file, false)?;
     flat.field("__offset", &offset.to_string(), false)?;

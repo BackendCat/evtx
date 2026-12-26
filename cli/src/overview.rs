@@ -291,7 +291,7 @@ pub fn screen(logs: &[Log], skipped: u64, given: &[String]) -> String {
             [one] => argument(one),
             _ => "FILE...".to_string(),
         };
-        text.push_str("\nTo get the events, a JSON object on each line (or --xml):\n");
+        text.push_str("\nFor flat JSON events followed by a count and status:\n");
         text.push_str(&format!("  evtx --flat {}\n", source));
         text.push_str("To see the byte ranges on stderr, look for DAMAGE in the account:\n");
         text.push_str(&format!("  evtx --account {}\n", source));

@@ -16,9 +16,7 @@ import subprocess
 import sys
 from xml.etree import ElementTree
 
-FORMATS = ['--jsonl', '--xml', '--flat', '--sigma']
-# These leave an event out of --sigma only, since its field names would be a guess.
-FIELDS = {'duplicate Sigma field', 'reserved Sigma field'}
+FORMATS = ['--jsonl', '--xml', '--flat']
 HALF = b'<!-- partial -->'
 
 
@@ -84,9 +82,11 @@ def check(evtx, path, count):
             child = stack.enter_context(subprocess.Popen(
                 [evtx, mode, '--account-json', '--', path], stdout=subprocess.PIPE, stderr=account))
             accounts[mode], readers[mode] = account, child
-        expected = compare(readers, path, count)
+        expected, trailer = compare(readers, path, count)
         for mode, child in readers.items():
             status = child.wait(timeout=60)
+            if mode == '--flat':
+                assert trailer == {'__end': 'evtx', 'records': len(expected), 'status': status}, (path, trailer)
             accounts[mode].seek(0)
             audit(path, mode, rows(accounts[mode]), status, expected)
         return expected
@@ -95,10 +95,10 @@ def check(evtx, path, count):
 def compare(readers, path, count):
     trees = rows(readers['--jsonl'].stdout)
     flat = rows(readers['--flat'].stdout)
-    rules = rows(readers['--sigma'].stdout)
-    rule = next(rules, None)
     expected = []
-    for whole, line, shown in zip(trees, readers['--xml'].stdout, flat, strict=True):
+    for whole, line in zip(trees, readers['--xml'].stdout, strict=True):
+        shown = next(flat)
+        assert '__end' not in shown
         at = whole['offset']
         assert line.endswith(b'\n') and len(line) <= 8388608
         assert from_xml(ElementTree.fromstring(line)) == from_json(whole['tree']), (path, at, 'XML')
@@ -107,16 +107,12 @@ def compare(readers, path, count):
         assert ('__partial' in shown) == partial, (path, at, 'flat mark')
         odd = any(named(v) != v for v in values(whole['tree']))
         assert line.startswith(HALF) == (odd or partial), (path, at, 'XML mark')
-        included = rule is not None and rule['__offset'] == at
-        if included:
-            assert not partial and rule == shown, (path, at, 'Sigma')
-            rule = next(rules, None)
-        expected.append((at, whole['id'], partial, odd, included))
+        expected.append((at, whole['id'], partial, odd))
         count['events'] += 1
         count['with controls'] += odd
-        count['not for rules'] += not included
-    assert rule is None, (path, 'extra Sigma output')
-    return expected
+    trailer = next(flat)
+    assert next(flat, None) is None, (path, 'extra flat output')
+    return expected, trailer
 
 
 def audit(path, mode, spans, status, expected):
@@ -132,26 +128,22 @@ def audit(path, mode, spans, status, expected):
         if index == len(expected) or span['start'] != expected[index][0]:
             assert not event, (path, mode, span)
             continue
-        at, number, partial, odd, included = expected[index]
+        at, number, partial, odd = expected[index]
         index += 1
-        if mode == '--sigma' and not included:
-            assert status == 1 and span['kind'] == 'unreadable' and span['damage'], (path, at, span)
-            assert span['reason'] in FIELDS or partial, (path, at, span)
-        else:
-            marked = partial or mode == '--xml' and odd
-            assert event and span['id'] == number and (span['kind'] == 'partial') == marked, (path, mode, span)
+        marked = partial or mode == '--xml' and odd
+        assert event and span['id'] == number and (span['kind'] == 'partial') == marked, (path, mode, span)
     assert end == path.stat().st_size and index == len(expected), (path, mode, index)
     assert status == int(damage), (path, mode, status)
 
 
 def main(evtx, *folders):
     for folder in folders:
-        count = dict.fromkeys(['files', 'events', 'with controls', 'not for rules'], 0)
+        count = dict.fromkeys(['files', 'events', 'with controls'], 0)
         for name, path in logs(Path(folder)):
             try:
                 events = check(evtx, path, count)
                 if name == 'dicovery_4661_net_group_domain_admins_target.evtx':
-                    assert len(events) == 63 and all(row[4] for row in events)
+                    assert len(events) == 63
                     assert sum(row[3] for row in events) == 16
             except Exception:
                 print('failed on', name, file=sys.stderr)

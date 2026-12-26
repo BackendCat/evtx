@@ -74,12 +74,8 @@ pub fn explain(why: &str) -> &'static str {
         "expansion budget" | "expansion budget of the chunk" => {
             "events that grow beyond any real one when they are unpacked were left out"
         }
-        "duplicate Sigma field"
-        | "reserved Sigma field"
-        | "Sigma field limit"
-        | "Sigma field path limit"
-        | "invalid System EventID" => {
-            "events that don't fit into flat fields were left out. --flat has them"
+        "flat field limit" | "flat field path limit" => {
+            "an event exceeds the flat field limits. Try --jsonl"
         }
 
         "cannot stat file" | "cannot open file" => "can't be opened",

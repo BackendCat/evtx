@@ -58,7 +58,6 @@ pub enum Format {
     Xml,
     Json,
     Flat,
-    Sigma,
 }
 
 pub fn record(
@@ -72,9 +71,8 @@ pub fn record(
     partial: bool,
 ) -> Result<(), &'static str> {
     out.clear();
-    if matches!(mode, Format::Sigma | Format::Flat) {
-        let strict = matches!(mode, Format::Sigma);
-        crate::sigma::record(out, file, offset, id, written, tree, strict, partial)?;
+    if matches!(mode, Format::Flat) {
+        crate::flat::record(out, file, offset, id, written, tree, partial)?;
     } else if matches!(mode, Format::Xml) {
         if binxml::line(out, tree, partial) {
             return Ok(());

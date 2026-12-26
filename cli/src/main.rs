@@ -3,9 +3,9 @@ mod batch;
 mod check;
 mod explain;
 mod files;
+mod flat;
 mod overview;
 mod render;
-mod sigma;
 use batch::CHUNK;
 use render::Format;
 use std::collections::VecDeque;
@@ -24,10 +24,9 @@ const USAGE: &str = "usage: evtx [OPTION...] FILE|FOLDER...
 Reads Windows event logs (.evtx). In a folder it takes every .evtx file, also
 in folders below. Without an option it says what is there and what is damaged.
 
-  --flat           write the events as JSON, one on each line, a field for each value
+  --flat           write JSON fields, then one __end line with count and status
   --jsonl          write them as JSON trees that keep the order of everything
   --xml            write them as XML, one document on each line
-  --sigma          write flat JSON for Sigma rules, skipping ambiguous or partial events
   --account        say on stderr what each byte of the files is
   --account-json   the same, one JSON object on each line
   --version        print the version
@@ -303,12 +302,11 @@ fn run() -> io::Result<u8> {
                 "--xml" => Some(Format::Xml),
                 "--jsonl" => Some(Format::Json),
                 "--flat" => Some(Format::Flat),
-                "--sigma" => Some(Format::Sigma),
                 _ => None,
             };
             if let Some(format) = format {
                 if dump.events {
-                    return refuse("only one of --flat, --jsonl, --xml and --sigma can be given");
+                    return refuse("only one of --flat, --jsonl and --xml can be given");
                 }
                 dump.events = true;
                 dump.mode = format;
@@ -369,11 +367,20 @@ fn run() -> io::Result<u8> {
         }
     }
     dump.account.flush()?;
-    Ok(if dump.account.failed {
+    let status = if dump.account.failed {
         2
     } else {
         dump.account.damaged as u8
-    })
+    };
+    // A downstream reader must distinguish a completed scan from a prefix.
+    // All event buffers and the independent account have flushed here.
+    if matches!(dump.mode, Format::Flat) && !dump.output_failed {
+        let records: u64 = dump.account.logs.iter().map(|log| log.events).sum();
+        let end = format!("{{\"__end\":\"evtx\",\"records\":{},\"status\":{}}}\n", records, status);
+        dump.output.write_all(end.as_bytes())?;
+        dump.output.flush()?;
+    }
+    Ok(status)
 }
 
 fn main() {

@@ -90,7 +90,7 @@ pub fn decode(
         length: 0,
         time: None,
     };
-    if label == framing::SIZE_COPY && !matches!(mode, Format::Sigma) {
+    if label == framing::SIZE_COPY {
         let limit = framing::torn(b, start, end);
         if limit == start {
             return event;
@@ -114,13 +114,6 @@ pub fn decode(
     let mut repair = decoded.marks.repair;
     if xml {
         repair = repair.or(decoded.marks.control);
-    }
-    // Rules must never match a placeholder or a recovered fragment.
-    if matches!(mode, Format::Sigma) {
-        if let Some(problem) = decoded.fault.or(repair) {
-            event.fault = Some(problem);
-            return event;
-        }
     }
     let written = wide(b, start + 16);
     let partial = decoded.fault.is_some() || repair.is_some();

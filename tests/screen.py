@@ -82,7 +82,6 @@ def old_header():
     Path('repair.evtx').write_bytes(both)
     assert 'surrogate' in run('repair.evtx')[0]
     assert '"__partial":"true"' in run('--flat', 'repair.evtx')[0]
-    assert not run('--sigma', 'repair.evtx', status=1)[0]
     chunk = both[4096:]
     longer = chunk[512:512 + size - 4] + b'\1' * 32
     longer += pack('<I', size + 32)
@@ -126,11 +125,11 @@ def terminal():
         assert event['file'] == name
         assert event['tree']['children'][0]['children'] == [part]
         assert 'partial' not in event
-        for mode in ['--flat', '--sigma']:
-            flat, _ = run(mode, name)
-            assert not steers(flat)
-            assert json.loads(flat)['Value'] == part
-            assert '__partial' not in json.loads(flat)
+        flat, end = run('--flat', name)[0].splitlines()
+        assert not steers(flat)
+        assert json.loads(flat)['Value'] == part
+        assert '__partial' not in json.loads(flat)
+        assert json.loads(end) == {'__end': 'evtx', 'records': 1, 'status': 0}
         out, _ = run('--xml', name)
         assert not steers(out)
         import xml.etree.ElementTree as ET

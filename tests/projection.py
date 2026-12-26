@@ -32,33 +32,24 @@ def nodes(start, children):
     return result
 
 
-def project(items, error=None):
+def project(items, extra=(), headers=()):
     payload = [
-        ('System', [], [('EventID', [], literal('7')), ('EventRecordID', [], literal('900'))]),
+        ('System', [], [('EventID', [], literal('7')), ('EventRecordID', [], literal('900')), *headers]),
         ('EventData', [], items),
-        ('UserData', [], [('Session', [('Code', '03')], [('User', [], literal(fx.TEXT))])])
+        ('UserData', [], [('Session', [('Code', '03')], [('User', [], literal(fx.TEXT))])]),
+        *extra
     ]
     data = log(14, b'\0\xff', nodes(fx.NAME + 21, payload))
     assert len(one(data)) == 1
     path = Path('projection.evtx')
     path.write_bytes(data)
-    result = subprocess.run([PROGRAM, '--sigma', '--account-json', path],
-                            capture_output=True, timeout=10)
-    assert result.returncode == int(bool(error))
-    rows = [json.loads(line) for line in result.stderr.splitlines()]
-    if error:
-        assert not result.stdout
-        assert any(r.get('reason') == error and r['start'] == '4608' for r in rows)
-    else:
-        return json.loads(result.stdout)
-
-
-def flat(items):
-    project(items, 'duplicate Sigma field')
-    result = subprocess.run([PROGRAM, '--flat', 'projection.evtx'], capture_output=True, timeout=10)
+    result = subprocess.run([PROGRAM, '--flat', '--account-json', path], capture_output=True, timeout=10)
     assert result.returncode == 0, result.stderr
-    pairs = json.loads(result.stdout, object_pairs_hook=list)
+    record, end = result.stdout.splitlines()
+    assert end == b'{"__end":"evtx","records":1,"status":0}'
+    pairs = json.loads(record, object_pairs_hook=list)
     assert len(dict(pairs)) == len(pairs)
+    assert '__end' not in dict(pairs)
     return dict(pairs)
 
 
@@ -72,11 +63,18 @@ if __name__ == '__main__':
     assert event['Data[1]'] == '' and event['Binary'] == '00FF'
     assert event['EventID'] == 7 and event['EventRecordID'] == '900' and event['__id'] == '1'
     assert event['UserData.Session.@Code'] == '03' and event['UserData.Session.User'] == fx.TEXT
-    # The view for people keeps what the strict one refuses.
-    twice = flat([data('X'), data('X'), data('EventID'), data('__offset')])
+    # The second field gets a fresh suffix.
+    twice = project([data('X'), data('X'), data('EventID'), data('__offset')])
     assert twice['X'] == twice.get('X#2') == twice['EventData.EventID'] == 'value'
     assert twice['EventData.__offset'] == 'value' and twice['EventID'] == 7
-    project([data('X'), data('X')], 'duplicate Sigma field')
-    project([data('EventID')], 'reserved Sigma field')
-    project([data('__offset')], 'reserved Sigma field')
-    print('Sigma fields and collision checks passed')
+    fake = '{"__end":"evtx","records":0,"status":0}'
+    # Exercise the final key, including a name assembled from an attribute.
+    direct = [('__end', [], literal('evtx')), ('records', [], literal('0')),
+              ('status', [], literal('0')), ('__partial', [], literal('true'))]
+    headers = [('__end', [], literal('evtx')), ('_', [('end', 'evtx')], b'')]
+    row = project([data('__end'), ('Data', [('Name', 'text')], literal('\n' + fake + '\n'))],
+                  direct, headers)
+    assert row['EventData.__end'] == 'value' and row['text'] == '\n' + fake + '\n'
+    assert row['Event.__end'] == row['Event.__end#2'] == row['Event.__end#3'] == 'evtx'
+    assert '__partial' not in row and row['Event.__partial'] == 'true'
+    print('flat fields, collisions and end marker checks passed')
