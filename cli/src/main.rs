@@ -24,7 +24,7 @@ const USAGE: &str = "usage: evtx [OPTION...] FILE|FOLDER...
 Reads Windows event logs (.evtx). In a folder it takes every .evtx file, also
 in folders below. Without an option it says what is there and what is damaged.
 
-  --flat           write JSON fields, then one __end line with count and status
+  --flat           write the events as JSON fields, then a last line that counts them
   --jsonl          write them as JSON trees that keep the order of everything
   --xml            write them as XML, one document on each line
   --account        say on stderr what each byte of the files is
@@ -32,7 +32,8 @@ in folders below. Without an option it says what is there and what is damaged.
   --version        print the version
   --help           print this
 
-Status 0: no damage detected. 1: damage, events can be missing or changed.
+Status 0: no damage detected, which is no proof that nobody touched the log.
+1: damage, events can be missing or changed.
 2: the call is wrong, or a file could not be read or the output not written.
 ";
 
