@@ -93,13 +93,10 @@ the provider name `Microsoft-Windows-Eventlog` ignoring ASCII case. Check
 `Channel` and numeric `EventID` together. Inspect the computer and account,
 including on recovered records. Flat names can collide.
 
-Check both exit codes. To see between which numbers a log jumps:
-
-```sh
-evtx --flat LOG | jq -rn '
-  foreach (inputs | select(.__file and .__hidden == null) | .EventRecordID | tonumber?) as $n
-    ({}; {old: .new, new: $n}; select(.old and .new > .old + 1) | "\(.old) \(.new)")'
-```
+Use `evtx --summary LOG` for `xml_gaps`. Compare consecutive System
+EventRecordID values as unsigned 64-bit integers in log order. Restart
+at missing IDs. Exclude hidden and slack events. Flat lines and
+`clear_targets` follow physical order.
 
 ## Recovery
 
