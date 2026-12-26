@@ -15,7 +15,7 @@ A cursor can point just past its last available byte on truncation.
 
 | Rule | Reading | Checked definition |
 | --- | --- | --- |
-| Fragment | Read content in order through 00. Accept the fragment header 0F 01 01 00. Require a single Event root for the outer document. | root and resolved token model in [Expansion](../document/proofs/Expansion.antt) |
+| Fragment | Read content in order through 00. Accept the fragment header 0F 01 01 00. Require a single Event root for the outer document. | [root check](../document/src/lib.rt), [model](../document/proofs/Expansion.antt) |
 | TemplateInstance, 0C | Read 01, a 32-bit ID and a 32-bit definition offset p. Reject calls to active definitions. Inline if p equals the cursor after this pointer. Otherwise require an earlier definition ending before or at this token. | [Template](../document/specs/Template.antt), resolve |
 | TemplateDefinition | At p read a link, a 16-byte GUID whose low word of 32 bits matches the ID, then a 32-bit size d. Read [p+24,p+24+d). Require d positive. Resume after the inline definition or at the saved cursor. | definition |
 | TemplateInstanceData | At a read count k then k descriptors (size16, type8, zero8). Set x[0] = a+4+4k and x[i+1] = x[i]+size[i]. Slot i owns [x[i],x[i+1]), including when NULL. Resume at x[k]. | [Binding](../document/specs/Binding.antt), bind, Payload, partition |
@@ -60,14 +60,14 @@ The native [implementation](../document/src/lib.rt) takes the actual
 CLI tree. A partial document includes the partial comment. The CLI adds any source comment separately. If the
 document length is below 8388608, line returns exactly those bytes
 and LF. Otherwise it returns false and an empty buffer. The caller
-reports the record offset and output limit. Execution can stop in
-mid-entity expansion once the limit is reached. An escaped byte takes
+reports the offset and limit. Size is checked after each escape.
+An escaped byte takes
 at most eight bytes including a mark like `[U+0001]`. The checked bound on unfinished XML at helper
 returns is 8388615 bytes. This counts length, excluding spare capacity.
 
 In `--jsonl` the caller supplies the metadata prefix
 through the opening of the tree field. The checked json_line appends
-the ordered tree, closing brace and LF. A node has name, attributes
+the ordered tree, closing brace and LF. An element has name, attributes
 and children, in that order. Attribute pairs and children retain the
 encounter order. The function succeeds exactly when the complete line
 fits in 8388608 bytes. Failure clears the buffer. While writing the
