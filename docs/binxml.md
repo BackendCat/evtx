@@ -6,7 +6,7 @@ this definition. The protocol describes event remoting. EVTX adds
 chunk-local pointers, tables and physical framing. A Windows formatter
 can also use information outside the file. This is an offline profile.
 
-All integers below are little endian. Ranges are half open. A record
+Integers are little endian except the big-endian SID authority. Ranges are half open. A record
 at r with size s supplies [r+24,r+s-4) in one chunk. The account uses
 absolute file offsets. Decoder errors use a chunk offset and a reason.
 A cursor can point just past its last available byte on truncation.
@@ -43,8 +43,8 @@ See [value.rs](../binxml/src/value.rs) for scalar spellings. The profile
 uses Windows-1252 for ANSI and marks its high bytes, decimal numbers, round-trip float text,
 lowercase hex with 0x for pointers and hex integers, and contiguous
 uppercase hex for binary. Keep signed Boolean words other than 0 and 1.
-Render FILETIME as unsigned ticks since 1601 in UTC, with seven fraction
-digits and at least four year digits. Keep XML-valued strings as text.
+Display FILETIME ticks since 1601 as UTC dates with seven fractional
+digits and at least four year digits. Keep XML strings as text.
 These choices preserve information that a display formatter may discard.
 
 ## Document and refusal
