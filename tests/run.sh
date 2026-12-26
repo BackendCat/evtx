@@ -22,6 +22,7 @@ check io_errors.py
 check lifetime.py
 check order.py "$samples"
 check recovery.py "$samples"
+check windows.py "$samples"
 check streams.py "$samples"
 check fuzz.py "$samples" 3000
 check removed.py "$samples/Security_short_selected.evtx" 4 hidden.evtx

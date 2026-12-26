@@ -44,6 +44,7 @@ Build the original sources again before using the result.
 - `screen.py` covers folders, status and terminal controls.
   `lifetime.py` changes copies between reads. `io_errors.py` covers failed
   writes. `order.py` compares worker counts. `hostile.py` checks work limits.
+- `windows.py` compares each value with what Windows showed for the same event.
 - `compare.py` compares XML trees with evtx_dump, python-evtx and stored
   Windows output. `readers.py` also runs Hayabusa. Run these in an empty
   directory with absolute paths. See each script for arguments.

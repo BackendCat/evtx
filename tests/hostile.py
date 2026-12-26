@@ -150,6 +150,7 @@ def many_faults():
     child = subprocess.run([PROGRAM, '.'], capture_output=True, timeout=60, text=True)
     assert child.returncode == 1 and child.stdout.count('\n') < 60, child.stdout
     assert 'more findings in' in child.stdout
+    assert '6 places, first at byte 4096: ' in child.stdout, child.stdout
 
 
 if __name__ == '__main__':

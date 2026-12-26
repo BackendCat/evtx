@@ -70,6 +70,12 @@ FAULTS = [
      'records, status);', 'records.saturating_sub(1), status);', CLI, 'io_errors.py'),
     ('the trailer hides damage', 'cli/src/main.rs',
      'records, status);', 'records, 0);', CLI, 'io_errors.py'),
+    ('a hidden event that ends with its record is missed', 'cli/src/batch.rs',
+     'size <= end - at', 'size < end - at', CLI, 'removed.py'),
+    ('the overview gives the last place as the first', 'cli/src/overview.rs',
+     'f.first = f.first.min(at);', 'f.first = at;', CLI, 'hostile.py'),
+    ('milliseconds are shifted', 'binxml/src/value.rs',
+     '.{:03}0000Z', '.0000{:03}Z', CLI, 'windows.py'),
     ('chunks are written in the order in which they are ready', 'cli/src/main.rs',
      'pending.pop_front().unwrap().recv()', 'pending.pop_back().unwrap().recv()', CLI, 'order.py'),
 ]
@@ -111,7 +117,11 @@ def main(samples, *names):
             fetch = os.environ.get('EVTX_FETCH', 'echo bazel-bin/cli/evtx')
             program = subprocess.run(shlex.split(fetch), cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
             program = str((ROOT / program).resolve())
-            arguments = [program, samples] if expected == 'order.py' else [program]
+            arguments = [program]
+            if expected in ('order.py', 'windows.py'):
+                arguments.append(samples)
+            elif expected == 'removed.py':
+                arguments += [f'{samples}/Security_short_selected.evtx', '4', 'hidden.evtx']
             with tempfile.TemporaryDirectory() as work:
                 run = subprocess.run([sys.executable, ROOT / 'tests' / expected, *arguments], cwd=work,
                                      capture_output=True, text=True, timeout=600)
