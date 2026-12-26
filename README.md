@@ -1,125 +1,151 @@
 # evtx
 
-Read Windows event logs on Linux and find the byte ranges that could not be read.
+Reads Windows event logs (.evtx) on Linux and says which bytes it could not read.<br>
+**If an intruder removed an event, most readers show you the rest and say nothing. If the edit left a trace, this one shows you where, and the removed event itself if it is still in the file.**
 
-[![Rattle at commit 3237c14](https://img.shields.io/badge/Rattle-3237c14-5cc8b8)](https://github.com/anthropics/rattle/tree/3237c1496bb7566637d2bacf51c67d8c984d4e56)
+[![proved build](https://github.com/BackendCat/evtx/actions/workflows/proved.yml/badge.svg)](https://github.com/BackendCat/evtx/actions/workflows/proved.yml)
 [![platform: x86-64 Linux](https://img.shields.io/badge/platform-x86--64%20Linux-e9a93c)](#install)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-The x86-64 Linux [download](#install) runs without a separate runtime.
-It opens inputs for reading. The Rust crate [evtx](https://github.com/omerbenamram/evtx)
-ships a different command, `evtx_dump`.
-
 ## Example
 
-On a test machine someone removed an event and repaired the checksums.
-With [these two public logs](https://github.com/fox-it/danderspritz-evtx/tree/5e0adbee6d06bf640133815e8a21b37a371281d2/examples)
-and `jq`, you can find the suspicious bytes and see which account was created.
+Fox-IT published a Security log before and after they removed an event with `eventlogedit`, from an intruder's toolkit that leaked in 2017. It repairs the checksums. In an empty folder:
 
-```text
-$ evtx post-Security.evtx
-126 events in 1 file, from 2017-12-13 14:48:10 to 2017-12-13 15:12:27 UTC
-...
-DAMAGE in 1 file. Events can be missing or changed there:
-  post-Security.evtx
-    byte 74280: an event is followed by hidden bytes. Tools that delete events leave this (968 bytes)
-...
-$ evtx --flat post-Security.evtx | jq -r 'select(.EventID==4720)|.TargetUserName'
-John
-$ evtx pre-Security.evtx | grep damage
-No damage detected. A log can be edited without leaving a trace.
+<!-- script -->
+```bash
+curl -fLO https://github.com/BackendCat/evtx/releases/download/v0.1.0/evtx-0.1.0-linux-x86_64.tar.gz
+tar -xf evtx-0.1.0-linux-x86_64.tar.gz
+PATH=$PWD/evtx-0.1.0-linux-x86_64:$PATH
+curl -fLO https://raw.githubusercontent.com/fox-it/danderspritz-evtx/5e0adbee6d06bf640133815e8a21b37a371281d2/examples/pre-Security.evtx
+curl -fLO https://raw.githubusercontent.com/fox-it/danderspritz-evtx/5e0adbee6d06bf640133815e8a21b37a371281d2/examples/post-Security.evtx
+evtx pre-Security.evtx post-Security.evtx
 ```
 
-The first two reads return **1**. John comes from a surviving event.
-The extra bytes alone cannot tell you what was removed. The example
-shows excerpts of stdout. The flat dump also sends a summary to stderr.
+<!-- output -->
+```text
+250 events in 2 files, from 2017-12-13 14:48:10 to 2017-12-13 15:12:27 UTC
+
+    events  first (UTC)          last (UTC)           file
+       127  2017-12-13 14:48:10  2017-12-13 15:12:27  DAMAGED post-Security.evtx
+       123  2017-12-13 14:48:10  2017-12-13 14:58:29  pre-Security.evtx
+
+DAMAGE in 1 file. Events can be missing or changed there:
+  post-Security.evtx
+    byte 74280: an event is followed by hidden bytes. Tools that delete events leave this (8 bytes)
+    byte 74288: a whole event is hidden there, probably a removed one. --flat shows it, marked partial (960 bytes)
+
+Notes:
+  2 files: old bytes behind the last event of a block
+  1 file: the header has a flag that this program doesn't know
+
+The events, one JSON object on each line:
+  evtx --flat FILE...
+What each byte is, on stderr. Look for DAMAGE:
+  evtx --account FILE...
+```
+<!-- status 1 -->
+
+Byte 74288 holds the removed event. Here it is, with `jq`:
+
+<!-- script -->
+```bash
+evtx --flat post-Security.evtx 2> summary.txt |
+  jq 'select(.__offset == "74288") | {EventRecordID, EventID, PreviousTime, NewTime, ProcessName}'
+```
+
+<!-- output -->
+```json
+{
+  "EventRecordID": "105",
+  "EventID": 4616,
+  "PreviousTime": "2017-12-13T14:56:42.2051179Z",
+  "NewTime": "2017-12-13T14:56:42.0800000Z",
+  "ProcessName": "C:\\Windows\\System32\\oobe\\msoobe.exe"
+}
+```
+<!-- status 1 -->
+
+Event 4616 says that the clock was changed. `pre-Security.evtx` still has it in its place.
 
 ## Install
 
-Download into an empty directory. Check the checksum before unpacking.
+For x86-64 Linux, without dependencies.
 
 ```sh
 curl -fLO https://github.com/BackendCat/evtx/releases/download/v0.1.0/evtx-0.1.0-linux-x86_64.tar.gz
 curl -fLO https://github.com/BackendCat/evtx/releases/download/v0.1.0/evtx-0.1.0-linux-x86_64.tar.gz.sha256
 sha256sum -c evtx-0.1.0-linux-x86_64.tar.gz.sha256 && tar -xf evtx-0.1.0-linux-x86_64.tar.gz
-evtx-0.1.0-linux-x86_64/evtx --help
+sudo install evtx-0.1.0-linux-x86_64/evtx /usr/local/bin/
 ```
 
-Use the extracted `evtx` on your PATH. To verify the GitHub build, run
-`gh attestation verify evtx-0.1.0-linux-x86_64.tar.gz --repo BackendCat/evtx`.
-
-Rattle is a language with machine-checked proofs. Building from source needs
-Rattle `3237c1496bb7566637d2bacf51c67d8c984d4e56` and Bazel.
-See [CONTRIBUTING.md](CONTRIBUTING.md).
+To check who built it, run `gh attestation verify evtx-0.1.0-linux-x86_64.tar.gz --repo BackendCat/evtx`.
 
 ## A folder of logs
 
-Work on a stable copy of `C:\Windows\System32\winevt\Logs`. Keep results in
-a new private directory outside the copy. Redirecting into a log can erase it.
+Work on a copy of `C:\Windows\System32\winevt\Logs`. Write results elsewhere: `>` onto a log erases it.
 
-| Command | Result |
+| Command | What you get |
 |---|---|
-| `evtx Logs` | Counts, UTC time ranges and damage. Searches folders below Logs for names ending in `.evtx`, ignoring case. |
-| `evtx --flat Logs` | One JSON object per event, then one final count and status. |
-| `evtx --jsonl Logs` | The ordered tree, record ID, source path and byte offset. |
-| `evtx --xml Logs` | One document per line. XML marks a forbidden character as `[U+0001]` or similar. JSON preserves it as an escape. |
-| `evtx --account Logs` | A byte account on stderr. Look for `DAMAGE`. Use `--account-json` for programs. |
+| `evtx Logs` | Number of events, times (UTC) and damage. Reads every `.evtx` file, also in folders below. |
+| `evtx --flat Logs` | One JSON object per event, for `jq` and rules. |
+| `evtx --jsonl Logs` | The same as a tree, in order. |
+| `evtx --xml Logs` | One XML document per line. |
+| `evtx --account Logs` | What each byte of each file is, on stderr. `--account-json` is for programs. |
 
-For rules use `evtx --flat FILES | sigma-hits --windows RULES`. In Bash set
-`set -o pipefail` so a failed read reaches the caller. The last flat line
-looks like `{"__end":"evtx","records":126,"status":1}`. Check the count and
-status. A missing [end line](docs/json.md#end-of-a-flat-stream) means
-the stream is incomplete.
+An event marked `partial` has a lost or doubtful value, or was hidden. The account says why. [Fields, values and reasons](docs/json.md).
 
-Keep the account beside the events. For example, run
-`evtx --flat --account-json Logs > events.jsonl 2> account.jsonl`.
-Use the file and offset to match the two. An event marked `partial` has a
-repair, an incomplete value or unexpected bytes. The account says why.
+To run detection rules, pipe into [sigma-hits](https://github.com/BackendCat/sigma-hits):
 
-- **0** means no damage detected. Old bytes in unused space, a stale
-  header or a marked value repair can still give notes.
-- **1** means damage or an event left out. Other events can still be useful.
-- **2** means the call or an I/O operation failed. Either stream may be incomplete.
+```sh
+evtx --flat Logs | sigma-hits --windows sigma/rules/windows
+```
+
+The last line of `--flat` counts the events. [Without it](docs/json.md#end-of-a-flat-stream) the output is incomplete.
+
+## What the status means
+
+| Status | Meaning |
+|---|---|
+| 0 | No damage was found. **That is no proof that nobody touched the log.** |
+| 1 | Damage. Events can be missing or changed. What could be read was written. |
+| 2 | A file could not be read, the output could not be written, or the call was wrong. |
+
+Whoever can write the file can also remove an event and leave no trace. Compare with a copy that they could not reach, such as forwarded events or a backup.
 
 ## Compared to
 
-- [evtx_dump](https://github.com/omerbenamram/evtx) is faster on large dumps
-  in local tests. It can recover old records from unused space and add
-  Windows message text from provider files.
-- [Hayabusa](https://github.com/Yamato-Security/hayabusa) runs detection rules.
-  [python-evtx](https://github.com/williballenthin/python-evtx) gives Python
-  programs direct access to records.
+- **[evtx_dump](https://github.com/omerbenamram/evtx)** is faster. It also reads old events from unused space and disk images, and adds Windows' message texts. It reports events that it can't read, but nothing about the example above.
+- **[danderspritz-evtx](https://github.com/fox-it/danderspritz-evtx)** also restores what `eventlogedit` removed, and nothing else.
+- **[Hayabusa](https://github.com/Yamato-Security/hayabusa)** runs thousands of rules and makes a timeline.
+- **[python-evtx](https://github.com/williballenthin/python-evtx)** is a library for Python.
 
-All four saw 126 events in the edited example. Use this reader when you
-also need the position and length of the unexpected bytes.
+On 44,588 events of 23 public logs, 338,287 of 338,354 values were the same as in evtx_dump. [The others](docs/json.md#how-values-are-written) are spelled differently, or one of the two can't show them.
 
 ## Guarantees
 
-In a build with proofs, AnTT checks that the framer covers the supplied
-header and each chunk without gaps or overlap. A candidate record has a
-signature and matching sizes. The [definitions](specs/Lib.antt) say what
-the fault codes mean.
+evtx is written in [Rattle](https://github.com/anthropics/rattle), a language like Rust with a proof checker. Proved:
 
-Selecting the next chunk, decoding values and writing files rely on tests.
-For example, a wrong file offset could survive a proof about a single chunk.
-See [the promises and their checks](docs/guarantees.md).
+- The ranges of a block follow each other without a gap or an overlap.
+- A record that is well framed is never refused at that step.
+- When a checksum or size is called wrong, it is wrong.
+
+Decoding values, joining blocks, files and statuses are tested, not proved. [Each promise and what holds it](docs/guarantees.md).
 
 ## Limits
 
-- Compare with forwarded logs. A writer can remove events without a trace.
-- Use offline `.evtx` copies. Live logs, old `.evt` files, provider messages
-  and carving in free space are outside this reader.
-- An event over 8 MiB of output or over a decoding budget is left out with
-  damage. Total output can fill a disk. Memory can run out.
-- The checker, compiler and runtime are trusted. Builds without proofs skip
-  the checks above. Rattle is a research preview.
+- No live logs, no old `.evt` files, no message texts.
+- An attacker's log can fill your disk: in our tests 1 MiB made 1 GB of output, in up to 4 seconds. Set limits. Memory stayed under 100 MB.
+- An event of more than 8 MiB is left out and reported.
+- Rattle is a research preview. Nobody has audited this program.
 
 ## Documentation
 
-- [Fields, account and reasons](docs/json.md)
-- [File layout](docs/design.md) and [event decoding](docs/binxml.md)
-- [Changes](CHANGELOG.md) and [security reports](SECURITY.md)
+- [Fields, values, account and reasons](docs/json.md)
+- [What evtx promises](docs/guarantees.md)
+- [The format](docs/design.md), [one event](docs/binxml.md)
+- [How to build, prove and test](CONTRIBUTING.md)
+- [Logs that an attacker wrote](SECURITY.md)
 
 ## License
 
-[MIT](LICENSE). See [third-party notices](THIRD_PARTY.md).
+[MIT](LICENSE). The archive has the [licenses of others](THIRD_PARTY.md).

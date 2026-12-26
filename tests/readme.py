@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Runs the calls that README.md shows, and compares what it shows with what comes. usage: readme.py EVTX EXAMPLES
 
-EXAMPLES is the folder examples/ of fox-it/danderspritz-evtx. A line with only ... stands for any lines.
+EXAMPLES is the folder examples/ of fox-it/danderspritz-evtx. It leaves out the downloads.
 Without arguments it only checks that each option in the texts is one of the program, and that the texts are ASCII.
 """
 
@@ -9,8 +9,10 @@ import json
 import os
 from pathlib import Path
 import re
+import shutil
 import subprocess
 import sys
+import tempfile
 
 root = Path(__file__).resolve().parents[1]
 readme = (root / 'README.md').read_text()
@@ -45,24 +47,24 @@ listed = set(re.findall(r'`([A-Za-z.][\w.\-]*(?: [\w.\-,]+)+)`', texts['docs/jso
 assert code == listed, (code - listed, listed - code)
 
 if len(sys.argv) > 1:
-    program, examples = Path(sys.argv[1]).resolve(), sys.argv[2]
+    program, examples = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
     assert program.name == 'evtx' and os.access(program, os.X_OK)
-    shown = 0
-    for block in re.findall(r'```text\n(.*?)```', readme, re.DOTALL):
-        for call, output in re.findall(r'^\$ (.*)\n((?:(?!\$ ).*\n)*)', block, re.MULTILINE):
-            path = f'{program.parent}:{os.environ["PATH"]}'
-            run = subprocess.run(['bash', '-o', 'pipefail', '-c', call], cwd=examples, capture_output=True, text=True,
-                                 env={**os.environ, 'PATH': path})
-            assert run.returncode == (1 if 'post-Security.evtx' in call else 0), (call, run.stderr)
-            pattern = re.escape(output).replace(re.escape('...\n'), r'(?:.*\n)*')
-            assert re.fullmatch(pattern, run.stdout), (call, run.stdout, run.stderr)
-            shown += 1
-    assert shown >= 3
+    blocks = re.findall(r'<!-- (script|output) -->\n```\w+\n(.*?)```\n(?:<!-- status (\d+) -->)?', readme, re.DOTALL)
+    assert [kind for kind, _, _ in blocks] == ['script', 'output'] * 2
+    with tempfile.TemporaryDirectory() as work:
+        for name in ('pre', 'post'):
+            shutil.copy(examples / f'{name}-Security.evtx', work)
+        for (_, script, _), (_, output, status) in zip(blocks[::2], blocks[1::2]):
+            # The downloads are here already.
+            script = re.sub(r'^(?:curl|tar|PATH=).*\n', '', script, flags=re.MULTILINE)
+            run = subprocess.run(['bash', '-o', 'pipefail', '-c', script], cwd=work, capture_output=True, text=True,
+                                 env={**os.environ, 'PATH': f'{program.parent}:{os.environ["PATH"]}'})
+            assert (run.returncode, run.stdout) == (int(status or 0), output), (script, run)
     # The event that was hidden in one log is in the other, which was copied before.
     events = []
     for name in ('pre', 'post'):
-        run = subprocess.run([program, '--jsonl', f'{examples}/{name}-Security.evtx'], capture_output=True, text=True)
+        run = subprocess.run([program, '--jsonl', examples / f'{name}-Security.evtx'], capture_output=True, text=True)
         events += [e for e in map(json.loads, run.stdout.splitlines()) if e['id'] == '105' and
                    (name == 'pre' or e['offset'] == '74288')]
     assert len(events) == 2 and events[0]['tree'] == events[1]['tree'] and events[1]['partial']
-    print(shown, 'calls of README.md give what it shows')
+    print(len(blocks) // 2, 'examples of README.md give what it shows')

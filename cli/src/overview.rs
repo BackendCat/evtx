@@ -300,9 +300,9 @@ pub fn screen(logs: &[Log], found: &Found, given: &[String]) -> String {
             [one] => argument(one),
             _ => "FILE...".to_string(),
         };
-        text.push_str("\nFor flat JSON events followed by a count and status:\n");
+        text.push_str("\nThe events, one JSON object on each line:\n");
         text.push_str(&format!("  evtx --flat {}\n", source));
-        text.push_str("To see the byte ranges on stderr, look for DAMAGE in the account:\n");
+        text.push_str("What each byte is, on stderr. Look for DAMAGE:\n");
         text.push_str(&format!("  evtx --account {}\n", source));
     }
     text
