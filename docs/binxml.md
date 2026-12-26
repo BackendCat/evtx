@@ -75,8 +75,8 @@ tree the checked helper can return up to 8388622 bytes. See the
 [JSON format](json.md) for the envelope and the flat projection.
 
 A record can lie in the nonzero bytes behind the outer end token of another.
-Decode it too if it has the signature and a size that fits, and mark it. Its
-last size belongs to the outer record. Go on behind it in the same way.
+Check signature and size. A covered record can have its own trailer
+or share the outer one. Allow up to seven alignment bytes of any value.
 
 Structural failures are refusals. A valid document with an anomalous
 outer tail, a repairable scalar or a missing repeated record length can

@@ -18,8 +18,8 @@ such checks. Acceptance of real logs is tested separately.
 | `recovery` returns the start or a larger end within the supplied limit and slice, with signature and matching first size. Strict mode requires both sizes. A matching candidate of at least 28 bytes at the given start within valid bounds must be returned. | proof | `recovery`, `accepted` and `kept` |
 | A positive prefix with any mark and a partition of the rest preserve coverage when appended to the preceding partition at its end. | proof | `specs/Lib.antt`, `subdivide` |
 | On a completed read the account spans cover the file in order, even after a cut. | runtime check and tests | `cli/src/account.rs`, `tests/triage.py`, `tests/damage.py` `check` and `exhaustive`, `tests/formats.py` `audit` |
-| A good sample yields its events. Unexpected bytes after the end token inside a record raise damage, even with valid CRCs. | tests | `tests/streams.py` `read`, `tests/removed.py`, `tests/screen.py` `old_header` |
-| An event that another record covers is read and marked, if its first size and its content are whole. | tests | `tests/removed.py`, `tests/hostile.py` `tails`, `tests/readme.py` against the log before the edit |
+| Up to seven alignment bytes can have any value. Excess bytes after the end token signal damage. | tests | `tests/streams.py` `read`, `tests/removed.py`, `tests/screen.py` `old_header` |
+| Covered events found within recovery and output limits are marked. | tests | `tests/removed.py`, `tests/hostile.py` `tails`, `tests/readme.py` |
 | Hidden events that unpack to a lot do not push out the real ones behind them. | tests | `tests/hostile.py` `greedy` |
 
 These are local contracts. `Gap` excludes returning all slack as unused
