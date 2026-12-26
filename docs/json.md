@@ -98,8 +98,8 @@ from an incomplete stream.
 | Absent (NULL) | Usually an empty element. An optional attribute or element is left out. |
 | Lost to damage | `[missing]`. |
 
-**Where others write something else.** Compared value by value with evtx_dump 0.18.0, python-evtx 0.8.1 and, for 783
-events, Windows itself:
+**Value differences.** Compared with evtx_dump 0.18.0, python-evtx 0.8.1 and Windows (783 events).
+The Windows comparison ignores namespace prefixes, declarations and surrounding whitespace.
 
 - Windows and evtx_dump write `_` for a character that XML can't hold and end a text at a zero character. After the year
   9999 they drop digits. They show `1601-01-01` for an impossible date. evtx_dump shows `0` where bytes are lost.

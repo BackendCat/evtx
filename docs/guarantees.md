@@ -38,7 +38,7 @@ timestamp, ID or header. The CLI decides severity and supplies English reasons.
 |---|---|---|
 | An accepted template definition ends within the supplied window and its offset is absent from the supplied active list. | proof | `document/src/lib.rt`, `resolve` |
 | Instance fields partition the payload. Given that partition, a successful reference selects a field within it. | proof | `instance`, `reference`, `Payload` |
-| Each value of 783 events is what Windows shows, but for [named differences](json.md#how-values-are-written). | tests | `tests/windows.py` |
+| Normalized values of 783 events match Windows with [these exceptions](json.md#how-values-are-written). | tests | `tests/windows.py` |
 | Charging work spends both counters as specified or declines without spending either. | proof | `charge` |
 | The reader refuses a template that refers to itself and reports exhaustion of a shared chunk budget. | tests | `tests/values.py` `limits`, `tests/hostile.py` `small_output` |
 | For a supplied tree the XML and JSON tree renderers preserve order and produce the specified line within 8 MiB including LF, or clear the buffer if too large. | proof | `document/src/lib.rt`, `line`, `json_line` |
