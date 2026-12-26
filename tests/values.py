@@ -72,6 +72,8 @@ def values():
         if kind != 14:
             node = one(log(kind | 128, value*2), xml=True)[0]
             assert [child.text for child in node] == [expected]*2, kind
+    mixed = one(log(141, pack('<ii', 1, -2)), xml=True)[0]
+    assert [n.text for n in mixed] == ['1', '-2']
     assert one(log(0, b''), xml=True)[0][0].text is None
     assert one(log(33, fx.FRAGMENT+b'\x05\x01\x01\x00x\x00\x00'), xml=True)[0][0].text == 'x'
     assert one(log(1, wide(fx.TEXT), b'', True), xml=True)[0].get('Text') == fx.TEXT

@@ -30,6 +30,17 @@ pub fn slots<'a>(stream: &mut Cursor<'a>) -> Read<Vec<Slot<'a>>> {
         let mut bytes = *stream;
         stream.take(size)?;
         bytes.end = stream.pos;
+        // Apply the irregular Boolean rule to an entire array. Mixing
+        // integers and truth values would lose the type of a bit mask.
+        let mut kind = kind;
+        if kind == 141 {
+            let mut scan = bytes;
+            while scan.left() > 0 {
+                if scan.word()? > 1 {
+                    kind = 135;
+                }
+            }
+        }
         values.push(Slot { kind, bytes });
     }
     Ok(values)
