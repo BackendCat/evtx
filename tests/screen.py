@@ -37,7 +37,7 @@ def folders():
     screen, account = run('logs')
     assert '4 events in 2 files' in screen and 'No damage' in screen and not account
     assert '2 files were skipped' in screen
-    assert 'evtx --flat logs > events.jsonl' in screen
+    assert 'evtx --flat logs\n' in screen
     # The same call without folders, and the events themselves.
     assert len(run('--jsonl', 'logs')[0].splitlines()) == 4
     assert '4 events in 2 files' in run('--flat', 'logs')[1]
@@ -138,7 +138,7 @@ def terminal():
         out, account = run('--account', name)
         assert not steers(out) and not steers(account)
         # No command to paste is made from such a name.
-        assert 'evtx --flat FILE... >' in out
+        assert 'evtx --flat FILE...\n' in out
     _, message = run('--\x9b2J', status=2)
     assert not steers(message)
 
@@ -148,7 +148,12 @@ def calls():
     assert 'usage' in run(status=2)[1]
     assert 'only one of' in run('--xml', '--flat', 'x', status=2)[1]
     Path('-x.evtx').write_bytes(fx.header() + fx.chunk())
-    assert 'evtx --flat -- -x.evtx >' in run('--', '-x.evtx')[0]
+    for file in ('events.jsonl', 'account.txt'):
+        Path(file).write_bytes(fx.header() + fx.chunk())
+        shown = run(file)[0]
+        assert '>' not in shown
+        assert 'No damage' not in run(file, 'absent', status=2)[0]
+    assert 'evtx --flat -- -x.evtx\n' in run('--', '-x.evtx')[0]
 
 
 if __name__ == '__main__':

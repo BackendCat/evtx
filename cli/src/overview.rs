@@ -181,7 +181,7 @@ fn notes(text: &mut String, logs: &[Log], skipped: u64) {
     if said.is_empty() && skipped + untimed == 0 {
         return;
     }
-    text.push_str("\nNotes. No event is missing because of these:\n");
+    text.push_str("\nNotes:\n");
     for meaning in said {
         let of = |log: &Log| -> u64 {
             log.findings
@@ -273,9 +273,9 @@ fn state(text: &mut String, logs: &[Log], skipped: u64) {
             count(damaged, "file", "files")
         ));
         sentences(text, logs, Level::Damage);
-    } else if logs.len() as u64 > failed {
-        text.push_str("\nNo damage: each event that the logs hold was read. ");
-        text.push_str("Events that somebody removed with care leave no trace here.\n");
+    } else if failed == 0 {
+        text.push_str("\nNo damage detected. ");
+        text.push_str("A log can be edited without leaving a trace.\n");
     }
     notes(text, logs, skipped);
 }
@@ -286,15 +286,15 @@ pub fn screen(logs: &[Log], skipped: u64, given: &[String]) -> String {
     text.push('\n');
     table(&mut text, logs);
     state(&mut text, logs, skipped);
-    if logs.iter().any(|log| log.events > 0) {
+    if !logs.is_empty() {
         let source = match given {
             [one] => argument(one),
             _ => "FILE...".to_string(),
         };
         text.push_str("\nTo get the events, a JSON object on each line (or --xml):\n");
-        text.push_str(&format!("  evtx --flat {} > events.jsonl\n", source));
-        text.push_str("To see what each byte of the files is. Look for the word DAMAGE:\n");
-        text.push_str(&format!("  evtx --account {} 2> account.txt\n", source));
+        text.push_str(&format!("  evtx --flat {}\n", source));
+        text.push_str("To see the byte ranges on stderr, look for DAMAGE in the account:\n");
+        text.push_str(&format!("  evtx --account {}\n", source));
     }
     text
 }

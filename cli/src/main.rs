@@ -27,13 +27,13 @@ in folders below. Without an option it says what is there and what is damaged.
   --flat           write the events as JSON, one on each line, a field for each value
   --jsonl          write them as JSON trees that keep the order of everything
   --xml            write them as XML, one document on each line
-  --sigma          write flat JSON for a program that checks Sigma rules
+  --sigma          write flat JSON for Sigma rules, skipping ambiguous or partial events
   --account        say on stderr what each byte of the files is
   --account-json   the same, one JSON object on each line
   --version        print the version
   --help           print this
 
-Status 0: each event was read. 1: damage, events can be missing or changed.
+Status 0: no damage detected. 1: damage, events can be missing or changed.
 2: the call is wrong, or a file could not be read or the output not written.
 ";
 
