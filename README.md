@@ -15,16 +15,19 @@ Read records in physical order. Each XML line is an independent document.
 Each JSON line is an object. Split on LF bytes. See [event and account
 fields](docs/json.md) and [reading order](docs/design.md). Use the ordered
 tree for storage. Use the flat projection for a selected Sigma stream.
-Preserve the input files. Neither mode renders message DLLs.
+Recovered events have partial=true in JSON or a leading
+`<!-- partial -->` comment in XML. Check the matching partial span for a
+fault offset and reason. XML parsers may discard comments. Sigma skips
+these events. Preserve the input files. Neither mode renders message DLLs.
 
 ## Reading an account
 
-A span starts at its first byte and ends just after its last. A valid
+A span includes its start and excludes its end. A valid
 record frame can survive damaged chunk metadata. Check the whole chunk
 before using its records. After a broken length, the reader can resume at
 a suffix verified back from the live end. The account marks this boundary.
 A nonzero slack span starts at the declared free offset. Its fault points
-to the first nonzero byte. Many original Windows logs have such spans.
+to the earliest nonzero byte there. Many original Windows logs have such spans.
 They are outside the data CRC. No events are carved from them.
 
 An account describes the bytes actually read. Check its final end against
@@ -34,11 +37,14 @@ rewrite that preserves file size, or establish that no event was removed.
 
 ## Scope
 
-The native Rattle targets are //:framing and //quoting. Their AnTT
-contracts cover positive contiguous spans, the accepted frame and header
-conditions, zero suffixes, CRC recurrence and escaping. The command is
-//cli:evtx. It uses //binxml. The tree decoder, XML name validation,
-projection, file I/O and command logic are tested outside these theorems.
+The native Rattle targets //:framing, //quoting and //document have
+AnTT contracts. They cover frame checks, spans, CRC recurrence, escaping,
+template lookup, descriptor ranges, substitution selection, dependency
+decisions and ordered XML output from a tree. See the [BinXML rules and
+limits](docs/binxml.md) for the expansion model and proof boundary.
+The full path from record bytes to events has no end-to-end proof.
+The //cli:evtx command uses //binxml. Tests cover token dispatch, value
+conversion, recovery, projection, worker order and file I/O.
 
 BinXML uses MS-EVEN6 value types. ANSI means Windows-1252. A pointer
 array uses 8-byte items if its length permits them, otherwise 4. Irregular

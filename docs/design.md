@@ -13,9 +13,8 @@ None of those reports establishes coverage of every byte in the dump.
 ## Contract
 
 For a file of length n, the account is a sequence of nonempty [start,end)
-spans. The first starts at 0, each starts at the previous end and the last
-ends at n. At n=0 the sequence is empty and the header is missing. Labels
-are file or chunk metadata, a decoded record, verified zero space, or
+spans. They start at 0, meet without gaps or overlap and end at n. At n=0 the sequence is empty and the header is missing. Labels
+are file or chunk metadata, a decoded or partial record, verified zero space, or
 unreadable bytes with reason and fault offset. Metadata includes checks,
 even if failed. Never use an ID or a declared count to stop a scan.
 Report an incomplete read separately. Never claim coverage beyond bytes
@@ -39,17 +38,25 @@ instances. Read inline or earlier names and definitions, a descriptor
 array and sized substitutions. Expand nested fragments with checked
 slices, an active definition stack, work budget, depth 64 and 8 MiB
 output per record. Reject bad references, cycles and limits at their
-offset. Keep one chunk and one record in memory.
+offset. See the [BinXML rules](binxml.md) for the exact limits and
+the zero-trailer recovery heuristic.
+
+Decode independent chunks in a bounded queue with up to eight workers.
+Keep at most three chunks per worker in flight. Stage at most 512 KiB
+of event bytes per chunk. If a batch is too large, discard the batch
+and read the chunk again on the writer. Publish both streams in physical
+order. Check cross-chunk metadata on the writer.
 
 ## Record
 
 One ordered tree per record. Each element has a name, ordered attributes
 and children (elements or text). Keep duplicate children and mixed text.
-Use XML-safe names, escape text and attributes, reject illegal characters.
+Use XML-safe names. Escape text and attributes. Mark scalar repairs
+and incomplete events. Keep them out of Sigma.
 Emit one compact XML event or JSON object per line. JSON carries file,
 decimal string offset and ID, written time and the tree. Use the flat
 [projection](json.md) for Sigma. Join by file and offset. Keep values
 as text. No DLL messages. CRCs cannot establish authenticity.
 
 References are the libyal/libevtx EVTX format notes, MS-EVEN6 and
-omerbenamram/evtx v0.18.0 (MIT or Apache-2.0). Only the last may be ported.
+omerbenamram/evtx v0.18.0 (MIT or Apache-2.0). Use the latter for any ports.
