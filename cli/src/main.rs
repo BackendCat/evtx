@@ -1,4 +1,5 @@
 mod account;
+mod check;
 mod render;
 
 use account::Account;
@@ -23,8 +24,16 @@ struct Dump {
 }
 
 impl Dump {
-    fn chunk(&mut self, file: &str, base: u64, b: &[u8]) -> io::Result<()> {
-        for span in evtx::chunk(b) {
+    fn chunk(
+        &mut self,
+        sequence: &mut check::Sequence,
+        file: &str,
+        base: u64,
+        b: &[u8],
+    ) -> io::Result<()> {
+        let spans = evtx::chunk(b);
+        sequence.chunk(&mut self.account, file, base, b, &spans)?;
+        for span in spans {
             let (start, end, label) = span;
             let mut number = None;
             let mut failure = None;
@@ -68,6 +77,7 @@ impl Dump {
         if size == 0 {
             return self.account.note(path, 0, "missing file header", true);
         }
+        let mut sequence = check::Sequence::default();
         let mut base = 0u64;
         let mut bytes = vec![0u8; 65536];
         while base < size {
@@ -81,11 +91,12 @@ impl Dump {
             }
             let block = &bytes[..used];
             if base == 0 {
+                sequence.header(&mut self.account, path, size, block)?;
                 for span in evtx::header(block) {
                     self.account.span(path, block, base, span, None, None)?;
                 }
             } else {
-                self.chunk(path, base, block)?;
+                self.chunk(&mut sequence, path, base, block)?;
             }
             base += used as u64;
             if used != request {
