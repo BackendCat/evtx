@@ -100,13 +100,65 @@ def long_names():
         output.write(head + block)
     child = subprocess.run([PROGRAM, '--flat', '--account-json', 'long.evtx'], capture_output=True, timeout=60)
     assert child.returncode == 1 and len(child.stdout) < 2 << 20, (child.returncode, len(child.stdout))
-    events = [json.loads(line) for line in child.stdout.splitlines()[:-1]]
-    reasons = [row.get('reason') for row in map(json.loads, child.stderr.splitlines())]
-    left_out = reasons.count('flat key budget of the chunk')
-    over = reasons.count('expansion budget of the chunk')
-    assert len(events) >= 3 and all(len(event) > 1000 for event in events[1:]), len(events)
-    assert left_out > 0 and len(events) + left_out + over == count, (len(events), left_out, over, count)
+    lines = list(map(json.loads, child.stdout.splitlines()))
+    assert lines.pop() == {'__end': 'evtx', 'records': 1, 'status': 1}
+    assert [event['__id'] for event in lines] == ['1']
+    reasons = [row for row in map(json.loads, child.stderr.splitlines()) if row.get('damage')]
+    assert len(reasons) == count - 1
+    assert all(row['kind'] == 'unreadable' and row['reason'] in
+               ('flat key budget of the record', 'expansion budget of the chunk') for row in reasons)
     print(count, 'events with 1000 long keys give', len(child.stdout), 'bytes')
+
+
+def key_edge():
+    """The four quoted metadata keys use 35 bytes. The value is free."""
+    size = len(fx.record(2, b'', 132, b'b'))
+    for extra in (0, 1):
+        name = 'n' * (16 * size - 35 - 2 + extra)
+        block, count = repeat(1, element(inline(name, INSIDE), ref()), b'b')
+        head = fx.header()
+        pack_into('<Q', head, 24, count + 1)
+        pack_into('<I', head, 124, fx.crc32(head[:120]))
+        with open('edge.evtx', 'wb') as output:
+            output.write(head + block)
+        run = subprocess.run([PROGRAM, '--flat', '--account-json', 'edge.evtx'], capture_output=True, timeout=30)
+        rows = list(map(json.loads, run.stdout.splitlines()))
+        assert run.returncode == extra, run.stderr[:400]
+        assert rows.pop() == {'__end': 'evtx', 'records': 1 if extra else count, 'status': extra}
+        assert len(rows) == (1 if extra else count) and all(name in row for row in rows)
+
+
+def separate_keys():
+    """Keep both neighbours of a record whose keys do not fit, even in recovery."""
+    block, _ = repeat(1, element(inline('n' * 250, INSIDE), ref()), b'a' * 100)
+    first = 512 + unpack_from('<I', block, 516)[0]
+    last = first + unpack_from('<I', block, first + 4)[0]
+    final = fx.record(3, b'', 132, b'b')
+    end = last + len(final)
+    block[last:] = final + bytes(65536 - end)
+    for recover in (False, True):
+        live = 1 if recover else 3
+        pack_into('<QQQQIII', block, 8, 1, live, 1, live, 128, 512 if recover else last, first if recover else end)
+        head = fx.header()
+        pack_into('<Q', head, 24, live + 1)
+        pack_into('<I', head, 124, fx.crc32(head[:120]))
+        with open('separate.evtx', 'wb') as output:
+            output.write(head + fx.checksums(block))
+        args = [PROGRAM, '--account-json'] + (['--recover'] if recover else [])
+        def read(view):
+            return subprocess.run([*args, view, 'separate.evtx'], capture_output=True, timeout=10)
+        full = read('--jsonl')
+        assert full.returncode == 0 and len(full.stdout.splitlines()) == 3, full.stderr
+        flat = read('--flat')
+        assert flat.returncode == 1, flat.stderr
+        before, after, trailer = map(json.loads, flat.stdout.splitlines())
+        assert [before['__id'], after['__id']] == ['1', '3']
+        assert trailer == {'__end': 'evtx', 'records': 2, 'status': 1}
+        fault, = [row for row in map(json.loads, flat.stderr.splitlines()) if row.get('damage')]
+        assert fault['id'] == '2' and int(fault['start']) == 4096 + first
+        assert fault['kind'] == 'unreadable' and fault['reason'] == 'flat key budget of the record'
+        assert (fault.get('source') == 'slack') == recover
+
 
 
 def tails():
@@ -232,6 +284,8 @@ if __name__ == '__main__':
     small_output()
     one_name()
     long_names()
+    separate_keys()
+    key_edge()
     tails()
     head_in_template()
     greedy()

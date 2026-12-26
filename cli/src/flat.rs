@@ -20,17 +20,18 @@ enum Scope {
 const FIELDS: usize = 1024;
 const PATH: usize = 1024;
 
-/// Bytes of keys in the output of one chunk. A template states a long path once,
-/// and every record of the chunk can repeat it.
-pub const KEYS: usize = 1024 * 1024;
+/// Independent shares of at most 1 MiB of encoded keys per 64 KiB chunk.
+const KEY_RATIO: usize = 16;
+pub const KEY_LIMIT: &str = "flat key budget of the record";
 
 struct Flat<'a> {
     out: &'a mut Vec<u8>,
     // Each key, and the number where the search for its next free suffix
     // goes on. From 2 each time, a log could make that search cubic.
     keys: BTreeMap<String, usize>,
+    fields: usize,
     unnamed: usize,
-    left: &'a mut usize,
+    left: usize,
 }
 
 fn system_key(key: &str) -> bool {
@@ -59,28 +60,42 @@ fn system_key(key: &str) -> bool {
 
 impl Flat<'_> {
     fn field(&mut self, key: &str, value: &str, numeric: bool) -> Status {
-        if self.keys.len() >= FIELDS || key.len() > PATH {
+        if self.fields >= FIELDS || key.len() > PATH {
             return Err("flat field limit");
         }
-        let mut name = key.to_string();
-        if let Some(&next) = self.keys.get(key) {
+        if self.fields != 0 {
+            self.out.push(b',');
+        }
+        self.fields += 1;
+        // The envelope uses each reserved name once. value() prefixes
+        // every such name from the log before it reaches this point.
+        let suffix;
+        let name = if key.starts_with("__") {
+            key
+        } else if let Some(next) = self.keys.insert(key.to_string(), 2) {
             let mut n = next;
             while self.keys.contains_key(&format!("{}#{}", key, n)) {
                 n += 1;
             }
-            name = format!("{}#{}", key, n);
+            suffix = format!("{}#{}", key, n);
             self.keys.insert(key.to_string(), n + 1);
-        }
-        if !self.keys.is_empty() {
-            self.out.push(b',');
-        }
-        let start = self.out.len();
-        string(self.out, &name);
-        let Some(left) = self.left.checked_sub(self.out.len() - start) else {
-            return Err("flat key budget of the chunk");
+            self.keys.insert(suffix.clone(), 2);
+            suffix.as_str()
+        } else {
+            key
         };
-        *self.left = left;
-        self.keys.insert(name, 2);
+        let start = self.out.len();
+        string(self.out, name);
+        // Include the extra bytes that the final terminal filter will add.
+        if !name.is_ascii() || name.as_bytes().contains(&0x7f) {
+            let mut key = self.out.split_off(start);
+            crate::render::quiet(&mut key, false);
+            self.out.extend_from_slice(&key);
+        }
+        let Some(left) = self.left.checked_sub(self.out.len() - start) else {
+            return Err(KEY_LIMIT);
+        };
+        self.left = left;
         self.out.push(b':');
         let number = if numeric {
             value.parse::<u16>().ok()
@@ -187,14 +202,15 @@ pub fn record(
     tree: &Element,
     partial: bool,
     source: Option<&str>,
-    left: &mut usize,
+    span_bytes: usize,
 ) -> Status {
     out.push(b'{');
     let mut flat = Flat {
         out,
         keys: BTreeMap::new(),
+        fields: 0,
         unnamed: 0,
-        left,
+        left: KEY_RATIO * span_bytes,
     };
     flat.field("__file", file, false)?;
     flat.field("__offset", &offset.to_string(), false)?;

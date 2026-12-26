@@ -116,7 +116,9 @@ impl Account {
         let (start, end, code) = range;
         // Windows reuses a block without clearing it, so torn records in its
         // unused space are usual. No event of the log is lost by them.
-        let torn = source == Some("slack") && error.is_some();
+        // A decoded event omitted by the flat key limit is an output loss,
+        // even if the caller asked for it from slack.
+        let torn = source == Some("slack") && error.is_some_and(|(_, why)| why != crate::flat::KEY_LIMIT);
         let (kind, fault, level) = if let Some(f) = error {
             let lost = if torn { Level::Info } else { Level::Damage };
             match event {

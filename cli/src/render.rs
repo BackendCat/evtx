@@ -74,11 +74,11 @@ pub fn record(
     tree: &Element,
     partial: bool,
     source: Option<&str>,
-    keys: &mut usize,
+    span_bytes: usize,
 ) -> Result<(), &'static str> {
     out.clear();
     if matches!(mode, Format::Flat) {
-        crate::flat::record(out, file, offset, id, written, tree, partial, source, keys)?;
+        crate::flat::record(out, file, offset, id, written, tree, partial, source, span_bytes)?;
     } else if matches!(mode, Format::Xml) {
         if binxml::line(out, tree, partial) {
             if let Some(origin) = source {
