@@ -12,9 +12,12 @@ such checks. Acceptance of real logs is tested separately.
 | The framer divides the supplied header or chunk into adjacent, nonempty ranges from zero to the input length. | proof | `src/lib.rt`, `header` and `chunk`, `Covers` |
 | An accepted record frame has the signature, at least 28 bytes and two matching lengths. | proof | `chunk`, `Checked` and `Sound` in `specs/Lib.antt` |
 | At an existing span start at or after byte 512 of a 65536-byte chunk, a frame meeting those conditions and ending by the declared free offset is kept if that offset is at most 65536. | proof | `specs/Lib.antt`, `kept` |
-| A zero range contains only zeros. An unused range starts at or after the declared free offset and includes a nonzero byte. | proof | `Sound`, tags 4 and 18 |
+| In the original chunk partition a zero range contains only zeros. An unused range starts at or after the declared free offset and includes a nonzero byte. | proof | `Sound`, tags 4 and 18 |
 | Each framing fault code implies the corresponding failed check, including a CRC mismatch when a bad CRC is reported. | proof | `FileFault`, `Fault`, `MetadataFault`, `feed` |
-| On a completed read the account spans cover the file in order, even after a cut. | proof, and tests for file offsets, recovery and writing the account | `Covers`, `tests/damage.py` `check` and `exhaustive`, `tests/formats.py` `audit` |
+| For a valid start at or before the slice end, `slack` partitions that suffix without gaps or overlaps. Each part is a remainder or a frame with both lengths matching. | proof | `src/lib.rt`, `slack`, `Covers` and `Recovered` |
+| `recovery` returns the start or a larger end within the supplied limit and slice, with signature and matching first size. Strict mode requires both sizes. A matching candidate of at least 28 bytes at the given start within valid bounds must be returned. | proof | `recovery`, `accepted` and `kept` |
+| A positive prefix with any mark and a partition of the rest preserve coverage when appended to the preceding partition at its end. | proof | `specs/Lib.antt`, `subdivide` |
+| On a completed read the account spans cover the file in order, even after a cut. | runtime check and tests | `cli/src/account.rs`, `tests/triage.py`, `tests/damage.py` `check` and `exhaustive`, `tests/formats.py` `audit` |
 | A good sample yields its events. Unexpected bytes after the end token inside a record raise damage, even with valid CRCs. | tests | `tests/streams.py` `read`, `tests/removed.py`, `tests/screen.py` `old_header` |
 | An event that another record covers is read and marked, if its first size and its content are whole. | tests | `tests/removed.py`, `tests/hostile.py` `tails`, `tests/readme.py` against the log before the edit |
 | Hidden events that unpack to a lot do not push out the real ones behind them. | tests | `tests/hostile.py` `greedy` |
@@ -47,13 +50,15 @@ charge in the right place. Only the CLI joins these parts and handles files.
 | Promise | Held by | Where |
 |---|---|---|
 | For each record emitted on the sample logs, the other views emit a corresponding line or report damage at that offset. | tests | `tests/formats.py` `compare` and `audit` |
-| A duplicate flat key gets a suffix. Keys from the log cannot supply `__end` or `__partial`. | tests | `tests/projection.py` `project`, including a forged final line and an attribute |
+| A duplicate flat key gets a suffix. Keys from the log cannot supply `__end`, `__partial`, `__source` or `__hidden`. | tests | `tests/projection.py` `project`, including a forged final line and an attribute |
 | A completed flat dump ends with one `{"__end":"evtx","records":N,"status":S}` line. N counts events, S is the exit status. Neither can be supplied by the log. | tests | `tests/io_errors.py` `completed`, `tests/formats.py` `check` |
 | The CLI flushes both streams before sending the final line. It withholds the line on a failed event or account write. | tests | `tests/io_errors.py`, full sinks, closed pipe and interrupted writer |
 | Worker count and retrying a large batch leave order and bytes unchanged. | tests | `tests/order.py` `compare` |
 | A second read sees the current copy. Reading leaves input bytes and names alone. Repeated arguments repeat output. | tests | `tests/lifetime.py` `history` |
 | Damage gives status 1. Argument and I/O errors take precedence with 2. A full event sink can leave a complete account and incomplete output. | tests | `tests/io_errors.py` `invoke`, `tests/screen.py` `folders` |
 | The overview reports an event count and time range when times are available, and flags damage near the affected file. | tests | `tests/readme.py`, `tests/screen.py` `folders` |
+| Hidden and partial are independent. A repaired hidden event has both. | tests | `tests/triage.py`, `tests/streams.py` |
+| A summary includes failed paths and counts forward jumps, clock reversals and provider-specific clear notices. | tests | `tests/triage.py` |
 | Offsets beyond 4 GiB survive in JSON. | tests | `tests/hostile.py` `four_gigabytes` with a sufficient file size limit |
 
 Flat event metadata comes from the CLI. It prefixes log keys starting with

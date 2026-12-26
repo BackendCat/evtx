@@ -3,7 +3,7 @@
 The events go to standard output, one on each line that ends with byte 10. The account and all messages go to standard error. Both are UTF-8, and
 JSON has one object on each line. Check the status too. A program that writes to a full disk can leave whole lines and still have lost some.
 
-Within 0.1, a later version can add fields, kinds and reasons. It doesn't change the meaning of those that are here.
+Within 0.2, a later version can add fields, kinds and reasons. It doesn't change the meaning of those that are here.
 
 ## Flat events with `--flat`
 
@@ -27,6 +27,8 @@ One line per event, followed by a count and status. Fields are named so that `jq
 | `Name#2` | The next free suffix for a repeated name, starting at 2. |
 | `__file`, `__offset` | Path as read and byte offset of the record, starting at 0. |
 | `__id`, `__written` | The number and the time in the record's header. The time is 1601-01-01 in many exported logs. Prefer `TimeCreated_SystemTime`. |
+| `__hidden` | `"true"` on a recovered event outside the chain. |
+| `__source` | `covered`, `slack`, `extra` or `carved`. Absent on ordinary records. |
 | `__partial` | `"true"` if the event is [marked](#events-that-are-marked-partial). |
 
 Unnamed fields count only unnamed `Data` elements. Direct text is joined. An empty
@@ -118,16 +120,34 @@ A control alone never drops an event. Size limits still apply after escaping.
 DEL, C1 controls and selected direction or line controls use escapes such
 as `\u009B` and `&#x9B;`. Decoding can put controls back on your terminal.
 
+## Origin and completeness
+
+Starting in 0.2 a hidden event can be whole. In 0.1 look for the account
+reason `event hidden behind another` among partial events. When migrating,
+check both flags independently. False flags are absent. In `--json` (an alias
+for `--jsonl`), `hidden` and `partial` are booleans, `source` a string.
+XML has a leading source comment such as `<!-- covered -->` before any
+partial comment. The account uses `source` on decoded records and candidate
+failures. Its `kind` describes the decoding result.
+
+| Source | Hidden | Meaning |
+|---|---|---|
+| `covered` | yes | Found inside the bytes claimed by another record. Later records may reuse its ID. |
+| `slack` | yes | Found beyond the live area with `--recover`. May be stale or unrelated. |
+| `extra` | no | The file header did not count this chunk. An open log can do this. |
+| `carved` | no | Found by scanning for chunk headers with `--carve`. |
+
+The closest source wins. For example, a covered event inside a raw chunk
+says `covered`. Keep the command and byte account for context. Hidden says
+where the bytes were, without establishing who put them there. A recovered
+record with no detected fault has `kind` of `record`, even when its location
+raises damage. See [recovery limits](triage.md#recovery).
+
 ## Events that are marked partial
 
 Look for `"partial":true` in a tree, `"__partial":"true"` in flat JSON or
 `<!-- partial -->` before XML. Match the file and record offset to the account.
 It names one reason. A damaged tail takes precedence over a value repair.
-
-- `event hidden behind another` stands on an event that was removed. Tools like `eventlogedit` make the event before it
-  longer, so that it covers the removed one. Both are marked. `__offset` is where the removed event begins. The tool
-  numbers the later events anew, so two events can have the same `EventRecordID`. Whoever can write the log can also
-  put a false event there. Other readers count one event less.
 
 - An XML substitution above is a note. A broken UTF-16 pair becomes U+FFFD,
   and `[invalid SYSTEMTIME ...]` shows all eight words of a bad date. Those
@@ -154,7 +174,7 @@ if their names would coincide. With an account, stderr has no summary.
 |---|---|
 | `file-header`, `chunk-header` | A header. With a `reason`, something in it is odd. |
 | `record` | An event. `id` is its number in the record's header. |
-| `partial` | An event that is marked. |
+| `partial` | An event with a partial mark. |
 | `zero` | Only zero bytes. A separate error can report a missing chunk. |
 | `unused` | Nonzero slack after the declared end of live data. |
 | `unreadable` | Everything else. |
@@ -172,6 +192,9 @@ A log is a header of 4 KiB and then blocks of 64 KiB, which Windows calls chunks
 |---|---|
 | `bytes after end token` | Hidden bytes behind an event, inside its record. `eventlogedit` and tools like it leave this. |
 | `event hidden behind another` | An event in those bytes, or inside the record of a broken event. It was read, and is in the output. |
+| `raw chunk scan` | Scanning without file-level context. |
+| `outside chunk` | Bytes skipped in a raw scan. |
+| `bytes after hidden record` | Bytes left between the end of a recovered record and the next boundary. |
 | `chunk out of sequence`, `broken circular sequence` | The event numbers jump between two blocks. |
 | `record ID out of sequence` | They jump inside a block. |
 | `records after the last one are gone` | The file header has counted more events than there are. |
@@ -203,7 +226,8 @@ Any other reason on an event is a place where [its encoding](binxml.md) breaks a
 | `dirty file header`, `next record ID is behind the records` | The log was copied while it was open, or never closed. Its header is older than its events. |
 | `chunk beyond declared count` | Events in blocks that this old header doesn't count. They were read. Some programs skip them. |
 | `oldest chunk follows the newest` | A log of a fixed size went round. |
-| `nonzero slack` | Old bytes behind the last event of a block. Whole older events in them are counted, and not read. |
+| `nonzero slack` | Old bytes behind the last event of a block. By default the overview counts possible frames. |
+| `event in slack` | Recovered outside the live area. |
 | `illegal XML character` | XML alone shows a named mark. JSON keeps the character. |
 | `unpaired surrogate`, `invalid SYSTEMTIME` | A value was repaired. |
 | `unknown ANSI code page` | Text with bytes over 127 that doesn't say its code page. It was read as Windows-1252. |

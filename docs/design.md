@@ -13,7 +13,11 @@ unreadable bytes with reason and fault offset. Metadata includes checks,
 even if failed. Never use an ID or a declared count to stop a scan.
 Report an incomplete read separately. Never claim coverage beyond bytes
 read. Send the account to stderr, records to stdout. Fail with status 1
-on damage and 2 on unaccounted input or I/O failure. No slack carving in this pass.
+on damage and 2 on unaccounted input or I/O failure. See [triage](triage.md)
+for the two opt-in scans. Slack recovery subdivides only unused spans
+after normal framing. A raw scan uses a sliding 64 KiB window and keeps
+51 bytes across reads to recognize headers through the free offset.
+Skipped bytes appear in the account. Raw chunks are processed one at a time.
 
 ## Reading order
 

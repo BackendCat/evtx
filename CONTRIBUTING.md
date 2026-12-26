@@ -41,7 +41,7 @@ Build the original sources again before using the result.
   `recovery.py`, `removed.py` and `fuzz.py` exercise damaged events.
 - `values.py` and `projection.py` cover values, limits and flat fields.
   `formats.py` checks all views against the byte account.
-- `screen.py` covers folders, status and terminal controls.
+- `triage.py` checks recovery marks, raw scans and the summary table.\n- `screen.py` covers folders, status and terminal controls.
   `lifetime.py` changes copies between reads. `io_errors.py` covers failed
   writes. `order.py` compares worker counts. `hostile.py` checks work limits.
 - `windows.py` compares each value with what Windows showed for the same event.
@@ -58,7 +58,7 @@ and license of code you port. Use GPL tools only as separate programs.
 
 ## Release
 
-From a clean checkout run `tools/release.sh 0.1.0`. This builds with proofs
+From a clean checkout run `tools/release.sh 0.2.0`. This builds with proofs
 and writes the archive and checksum under `.scratch/release`. Supplying a
 binary as the second argument skips the build. The script checks version
 and format but cannot tell how the binary was built. CI tests the packaged

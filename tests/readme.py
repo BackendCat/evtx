@@ -17,7 +17,7 @@ import tempfile
 root = Path(__file__).resolve().parents[1]
 readme = (root / 'README.md').read_text()
 texts = {name: (root / name).read_text() for name in
-         ['README.md', 'CHANGELOG.md', 'CONTRIBUTING.md', 'SECURITY.md', 'docs/guarantees.md', 'docs/json.md', 'docs/design.md', 'docs/binxml.md', 'THIRD_PARTY.md']}
+         ['README.md', 'CHANGELOG.md', 'CONTRIBUTING.md', 'SECURITY.md', 'docs/guarantees.md', 'docs/json.md', 'docs/design.md', 'docs/triage.md', 'docs/binxml.md', 'THIRD_PARTY.md']}
 
 usage = re.search(r'const USAGE: &str = "(.*?)";', (root / 'cli/src/main.rs').read_text(), re.DOTALL)[1]
 assert len(readme.split()) <= 900
