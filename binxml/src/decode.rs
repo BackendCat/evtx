@@ -48,6 +48,11 @@ impl Decoder {
         while c.left() > 0 {
             match c.chunk[c.pos] {
                 0 => {
+                    // Windows leaves alignment bytes uninitialised between
+                    // the outer end token and the repeated record length.
+                    if depth == 0 && c.left() <= 8 && (c.end + 4) % 8 == 0 {
+                        return Ok(());
+                    }
                     if c.chunk[c.pos..c.end].iter().any(|&b| b != 0) {
                         return Err((c.pos, "bytes after end token"));
                     }
