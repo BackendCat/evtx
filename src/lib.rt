@@ -103,7 +103,9 @@ fn zero(bytes: &[u8]) -> bool
     true
 }
 
-pub fn file_header(bytes: &[u8]) -> u8 {
+pub fn file_header(bytes: &[u8]) -> u8
+    ensures { result ≡ 1 → specs.FileOk bytes.now }
+{
     if bytes.len() != 4096 {
         return SHORT_FILE;
     }
@@ -128,7 +130,8 @@ pub fn file_header(bytes: &[u8]) -> u8 {
 
 fn metadata(bytes: &[u8], end: usize) -> u8
     requires { (512 ≤ end) × (end ≤ length bytes.now) }
-    ensures { (result ≡ 3 → ⊥) × (result ≡ 4 → ⊥) }
+    ensures ok { result ≡ 2 → specs.Metadata bytes.now end }
+    ensures tag { (result ≡ 3 → ⊥) × (result ≡ 4 → ⊥) }
 {
     if word(bytes, 40) != 128 {
         return CHUNK_SHAPE;
@@ -247,7 +250,8 @@ pub fn chunk(bytes: &[u8]) -> Vec<(usize, usize, u8)>
 }
 
 pub fn header(bytes: &[u8]) -> Vec<(usize, usize, u8)>
-    ensures { specs.Covers 0 (length bytes.now) result }
+    ensures spans { specs.Covers 0 (length bytes.now) result }
+    ensures checked { specs.Header bytes.now result }
 {
     let mut spans = Vec::new();
     if bytes.len() != 0 {

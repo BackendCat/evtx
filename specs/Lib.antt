@@ -1,6 +1,6 @@
 from Prim.Native.Nat use bit_and, bit_xor, ℕ, suc, zero, ◌*◌, ◌+◌, ◌%◌, ◌≤◌, ◌-◌, ◌<◌, ◌/◌
-from native.Bits use bit_and-two-pow-sub-one, bit_xor_step, bit_xor-div-two-pow, bit_xor_assoc, mul-two-pow-bit_xor, zero-bit_xor
-from native.List use length, get_elem?, get_or, drop
+from native.Bits use bit_not, bit_and-two-pow-sub-one, bit_xor_step, bit_xor-div-two-pow, bit_xor_assoc, mul-two-pow-bit_xor, zero-bit_xor
+from native.List use length, get_elem?, get_or, drop, take, get_elem?-eq-get_or
 from std.Option use some
 from native.Bool use eqb
 from std.Bool use Bool, cond, false, true
@@ -126,10 +126,27 @@ Framed xs start end =
     (start + 28 ≤ end) × (word xs start ≡ 10794) × (word xs (start + 4) ≡ end - start)
     × (word xs (end - 4) ≡ end - start)
 
+abbrev pub FileOk : List ℕ → Type 0
+FileOk xs = (length xs ≡ 4096) × (word xs 0 ≡ 0x46666c45) × (word xs 4 ≡ 0x00656c69)
+  × (word xs 32 ≡ 128) × (get_or xs 40 0 ≡ 0) × (get_or xs 41 0 ≡ 16)
+  × (0x30001 ≤ word xs 36) × (word xs 36 ≤ 0x30002)
+  × (is_zero (drop 128 xs) ≡ true)
+  × (bit_and (get_or xs 120 0) 4 ≡ 0 →
+      bit_not 32 (feed 0xffffffff (take 120 xs)) ≡ word xs 124)
+
+abbrev pub Metadata : List ℕ → ℕ → Type 0
+Metadata xs end = (length xs ≡ 65536) × (word xs 40 ≡ 128)
+  × (bit_and (get_or xs 120 0) 4 ≡ 0 →
+    (bit_not 32 (feed (feed 0xffffffff (take 120 xs)) (drop 128 (take 512 xs))) ≡ word xs 124)
+    × (bit_not 32 (feed 0xffffffff (drop 512 (take end xs))) ≡ word xs 52))
+
 abbrev pub Sound : List ℕ → ℕ → ℕ → ℕ → Type 0
 Sound xs start end tag =
     (tag ≡ 3 → Framed xs start end) ×
-    (tag ≡ 4 → (end ≡ length xs) × (is_zero (drop start xs) ≡ true))
+    (tag ≡ 4 → (end ≡ length xs) × (is_zero (drop start xs) ≡ true)) ×
+    (tag ≡ 2 → (start ≡ 0) × (end ≡ 512) × (word xs 0 ≡ 0x43666c45)
+        × (word xs 4 ≡ 0x006b6e68) × (512 ≤ word xs 48) × (word xs 48 ≤ length xs)
+        × Metadata xs (word xs 48))
 
 abbrev pub Checked : List ℕ → List Span → Type 0
 Checked xs [] = Unit
@@ -139,3 +156,10 @@ pub classify : (xs : List ℕ) (a b k : ℕ) (ss : List Span) → Checked xs ss 
     → Checked xs (ss ++ [ (a, b, k) ])
 classify xs a b k [] ok step = (step, tt)
 classify xs a b k (s ∷ ss) ok step = (ok.0, classify xs a b k ss ok.1 step)
+
+abbrev pub Header : List ℕ → List Span → Type 0
+Header xs [] = length xs ≡ 0
+Header xs (s ∷ rest) = (rest ≡ []) × (s.2 ≡ 1 → FileOk xs)
+
+pub byte_at : (xs : List ℕ) (i : ℕ) → i < length xs → get_elem? xs i ≡ some (get_or xs i 0)
+byte_at xs i bound = get_elem?-eq-get_or xs 0 bound

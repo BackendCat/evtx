@@ -3,7 +3,7 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 
 from native.List use get_elem?-eq-get_or
 from Rattle.core.specs.Lemmas.Auto use auto
-from Rattle.framing.specs use feed_empty, feed_next, extend, classify, pushed, found, lookup
+from Rattle.framing.specs use feed_empty, feed_next, extend, classify, pushed, found, lookup, byte_at
 from Rattle.framing.specs use octet
 from Rattle.framing.crate.needs use octet-returns-goal, word-returns-goal
 
@@ -11,7 +11,7 @@ pub octet-returns {𝓁} : octet-returns-goal {𝓁}
 unfolding octet
 octet-returns known = cc
 
-pub ruleset default_tactic = (auto, feed_empty, feed_next, extend, classify, pushed, found, lookup)
+pub ruleset default_tactic = (auto, feed_empty, feed_next, extend, classify, pushed, found, lookup, byte_at)
 
 
 pub word-returns {𝓁} : word-returns-goal {𝓁}
