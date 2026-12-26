@@ -18,6 +18,8 @@ pub struct Chunk<'a> {
 pub struct Decoded {
     pub root: Element,
     pub fault: Option<Fault>,
+    /// Where bytes begin that lie behind the event, inside its record.
+    pub rest: Option<usize>,
     pub marks: Marks,
 }
 
@@ -30,12 +32,13 @@ const CHUNK_WORK: usize = 4 * RECORD_WORK;
 const CHUNK_TOKENS: usize = 8 * RECORD_TOKENS;
 
 impl<'a> Chunk<'a> {
-    pub fn new(bytes: &'a [u8]) -> Self {
+    /// `share` divides what all records together may cost.
+    pub fn new(bytes: &'a [u8], share: usize) -> Self {
         Self {
             bytes,
             names: vec![None; 256],
-            work: CHUNK_WORK,
-            tokens: CHUNK_TOKENS,
+            work: CHUNK_WORK / share,
+            tokens: CHUNK_TOKENS / share,
         }
     }
 
@@ -57,6 +60,7 @@ impl<'a> Chunk<'a> {
             } else {
                 None
             },
+            rest: None,
             names: &mut self.names,
             active: Vec::new(),
             scope: crate::names::Scope::new(),
@@ -77,12 +81,13 @@ impl<'a> Chunk<'a> {
             }
             return Err((at, reason));
         }
-        let (fault, marks) = (decoder.fault, decoder.marks);
+        let (fault, rest, marks) = (decoder.fault, decoder.rest, decoder.marks);
         if document::root(&roots) {
             if let Some(Node::Element(root)) = roots.pop() {
                 return Ok(Decoded {
                     root,
                     fault,
+                    rest,
                     marks,
                 });
             }
@@ -94,6 +99,7 @@ impl<'a> Chunk<'a> {
 struct Decoder<'a> {
     cut: usize,
     fault: Option<Fault>,
+    rest: Option<usize>,
     marks: Marks,
     names: &'a mut [Option<(usize, String)>],
     active: Vec<usize>,
@@ -132,6 +138,7 @@ impl Decoder<'_> {
                             return Err(fault);
                         }
                         self.fault.get_or_insert(fault);
+                        self.rest = Some(c.pos);
                     }
                     return Ok(());
                 }

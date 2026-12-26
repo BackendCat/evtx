@@ -171,7 +171,7 @@ A log is a header of 4 KiB and then blocks of 64 KiB, which Windows calls chunks
 | `reason` | What it means |
 |---|---|
 | `bytes after end token` | Hidden bytes behind an event, inside its record. `eventlogedit` and tools like it leave this. |
-| `event hidden behind another` | An event in those bytes. It was read, and is in the output. |
+| `event hidden behind another` | An event in those bytes, or inside the record of a broken event. It was read, and is in the output. |
 | `chunk out of sequence`, `broken circular sequence` | The event numbers jump between two blocks. |
 | `record ID out of sequence` | They jump inside a block. |
 | `records after the last one are gone` | The file header has counted more events than there are. |

@@ -109,12 +109,12 @@ impl Dump {
     ) -> io::Result<()> {
         sequence.chunk(&mut self.account, file, base, b, &batch.spans)?;
         if batch.events.is_empty() {
-            let mut chunk = binxml::Chunk::new(b);
+            let mut readers = batch::readers(b);
             for span in batch.spans {
                 let mut next = Some(span);
                 while let Some(span) = next {
                     let event =
-                        batch::decode(self.mode, file, base, b, &mut chunk, span, &mut self.line);
+                        batch::decode(self.mode, file, base, b, &mut readers, span, &mut self.line);
                     next = event.hidden;
                     if self.wanted()
                         && self.output.write_all(&self.line[..event.length]).is_err()

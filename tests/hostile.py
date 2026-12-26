@@ -92,7 +92,7 @@ def one_name():
 
 def tails():
     """Records behind the event of another: two in a row, one after a false head, and nothing but false heads."""
-    def covered(inner):
+    def covered(inner, spoil=lambda block, last, end: None):
         block = fx.chunk()
         last, free = unpack_from('<II', block, 44)
         block[free - 4:free - 4 + len(inner)] = inner
@@ -100,6 +100,7 @@ def tails():
         pack_into('<I', block, last + 4, end - last)
         pack_into('<I', block, end - 4, end - last)
         pack_into('<I', block, 48, end)
+        spoil(block, last, end)
         with open('tail.evtx', 'wb') as output:
             output.write(fx.header() + fx.checksums(block))
         start = time.monotonic()
@@ -107,15 +108,20 @@ def tails():
         assert child.returncode == 1 and time.monotonic() - start < 3
         spans = [row for row in map(json.loads, child.stderr.splitlines()) if 'start' in row]
         assert all(a['end'] == b['start'] for a, b in zip(spans, spans[1:]))
-        return [json.loads(line).get('Event') for line in child.stdout.splitlines()[2:-1]], spans
+        return [json.loads(line).get('Event') for line in child.stdout.splitlines()[1:-1]], spans
 
     word = lambda text: fx.record(9, b'', 1, text.encode('utf-16le'))
     # The last four bytes of the block become the outer size, as when a tool writes it there.
-    assert covered(word('one') + word('two') + bytes(4))[0] == ['one', 'two']
+    assert covered(word('one') + word('two') + bytes(4))[0] == ['ok', 'one', 'two']
     false = pack('<IIQ', 0x2a2a, 16 + len(word('one')), 7)
     events, spans = covered(false + word('one') + bytes(4))
-    assert events == ['one'] and [s['kind'] for s in spans if s.get('at')][-2:] == ['unreadable', 'partial']
-    assert covered(pack('<II', 0x2a2a, 28) * 7000)[0] == []
+    assert events == ['ok', 'one'] and [s['kind'] for s in spans if s.get('at')][-2:] == ['unreadable', 'partial']
+    assert covered(pack('<II', 0x2a2a, 28) * 7000)[0] == ['ok']
+    # The outer event is broken too: its first token, or its last size.
+    broken = lambda block, last, end: block.__setitem__(last + 24, 0xee)
+    assert covered(word('one') + bytes(4), broken)[0] == ['one']
+    torn = lambda block, last, end: pack_into('<I', block, end - 4, 0)
+    assert covered(word('one') + bytes(4), torn)[0] == ['ok', 'one']
 
 
 def head_in_template():
@@ -142,6 +148,26 @@ def head_in_template():
     assert child.returncode == 1 and child.stdout.endswith(b'{"__end":"evtx","records":2,"status":1}\n'), child
     fault = [row for row in map(json.loads, child.stderr.splitlines()) if row['kind'] == 'unreadable'][0]
     assert fault['reason'] == 'bytes after end token' and int(fault['at']) > int(fault['end'])
+
+
+def greedy():
+    """Hidden events that unpack to more than a block may cost. The real ones behind them are still read."""
+    data, _ = bomb()
+    size = int.from_bytes(data[516:520], 'little')
+    wide = [fx.record(100 + i, b'', 132, b'a' * 90) for i in range(8)]
+    real = [fx.record(2 + i, b'', 132, b'b') for i in range(20)]
+    outer = bytearray(data[512:512 + size] + b''.join(wide) + bytes(4))
+    for at in (4, len(outer) - 4):
+        pack_into('<I', outer, at, len(outer))
+    records = bytes(outer) + b''.join(real)
+    block = bytearray(data[:512]) + records + bytes(65024 - len(records))
+    pack_into('<8sQQQQIII', block, 0, b'ElfChnk', 1, 21, 1, 21, 128, 512 + len(records) - len(real[-1]), 512 + len(records))
+    with open('greedy.evtx', 'wb') as output:
+        output.write(fx.header() + fx.checksums(block))
+    child = subprocess.run([PROGRAM, '--flat', '--account-json', 'greedy.evtx'], capture_output=True, timeout=30)
+    ids = [int(json.loads(line)['__id']) for line in child.stdout.splitlines()[:-1]]
+    assert child.returncode == 1 and [i for i in ids if i < 100] == list(range(1, 22)), ids
+    assert b'expansion budget of the chunk' in child.stderr
 
 
 def four_gigabytes():
@@ -188,5 +214,6 @@ if __name__ == '__main__':
     one_name()
     tails()
     head_in_template()
+    greedy()
     four_gigabytes()
     many_faults()

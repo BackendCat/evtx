@@ -17,6 +17,7 @@ such checks. Acceptance of real logs is tested separately.
 | On a completed read the account spans cover the file in order, even after a cut. | proof, and tests for file offsets, recovery and writing the account | `Covers`, `tests/damage.py` `check` and `exhaustive`, `tests/formats.py` `audit` |
 | A good sample yields its events. Unexpected bytes after the end token inside a record raise damage, even with valid CRCs. | tests | `tests/streams.py` `read`, `tests/removed.py`, `tests/screen.py` `old_header` |
 | An event that another record covers is read and marked, if its first size and its content are whole. | tests | `tests/removed.py`, `tests/hostile.py` `tails`, `tests/readme.py` against the log before the edit |
+| Hidden events that unpack to a lot do not push out the real ones behind them. | tests | `tests/hostile.py` `greedy` |
 
 The proved frame rule says nothing about a record *inside* the span of another
 or about decoding the payload. The free offset comes from the log.

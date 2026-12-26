@@ -103,7 +103,8 @@ for further examination. Keep the partial mark in flat output.
   expansion. The table is an argument to each token lookup.
 * The CLI charges input, with 65536 steps and 2097152 charged bytes per
   record. The shared chunk budget is 524288 steps and 8388608 charged
-  bytes. It limits depth to 64 and chunks to 65536 bytes. Each repeated
+  bytes. Hidden records share a quarter of that, apart from the rest.
+  The CLI limits depth to 64 and chunks to 65536 bytes. Each repeated
   element costs another step. Each definition call charges its table and
   payload. Each selected scalar, name and nested fragment costs its input
   again. The checked charge operation subtracts both amounts or neither.

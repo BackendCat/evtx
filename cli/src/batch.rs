@@ -9,7 +9,6 @@ pub type Span = (usize, usize, u8);
 // A record inside the bytes that another one claims behind its own event.
 // The framer sees only the outer record, so this label is not one of its.
 const HIDDEN: u8 = 255;
-const TAIL: &str = "bytes after end token";
 
 pub struct Event {
     pub span: Span,
@@ -87,6 +86,13 @@ fn hidden(b: &[u8], from: usize, end: usize) -> Option<usize> {
     })
 }
 
+/// For the framed events of a block, and for the hidden ones. They have a budget
+/// of their own, or they could use up that of the real events behind them.
+/// A quarter is enough for a full block of each public log.
+pub fn readers(b: &[u8]) -> [binxml::Chunk<'_>; 2] {
+    [binxml::Chunk::new(b, 1), binxml::Chunk::new(b, 4)]
+}
+
 /// Reads the event of one span. Decode `hidden` of the result next, until
 /// there is none: together they fill the span.
 pub fn decode(
@@ -94,7 +100,7 @@ pub fn decode(
     file: &str,
     base: u64,
     b: &[u8],
-    chunk: &mut binxml::Chunk<'_>,
+    readers: &mut [binxml::Chunk<'_>; 2],
     span: Span,
     line: &mut Vec<u8>,
 ) -> Event {
@@ -125,15 +131,12 @@ pub fn decode(
 
     let id = wide(b, start + 8);
     event.id = Some(id);
-    let decoded = chunk.read(start + 24, stop - 4, label == framing::SIZE_COPY);
+    let reader = &mut readers[usize::from(label == HIDDEN)];
+    let decoded = reader.read(start + 24, stop - 4, label == framing::SIZE_COPY);
+    // An event that can't be read doesn't say where it ends.
     let rest = match &decoded {
-        Ok(decoded) => match decoded.fault {
-            Some((at, TAIL)) => Some(at),
-            _ if label == HIDDEN => Some(stop),
-            _ => None,
-        },
-        Err(_) if label == HIDDEN => Some(start + 4),
-        Err(_) => None,
+        Ok(decoded) => decoded.rest.or((label == HIDDEN).then_some(stop)),
+        Err(_) => Some(start + 4),
     };
     if let Some(next) = rest.and_then(|from| hidden(b, from, end)) {
         event.hidden = Some((next, end, HIDDEN));
@@ -183,11 +186,11 @@ fn prepare(mode: Format, file: &str, base: u64, b: &[u8], line: &mut Vec<u8>) ->
     let spans = framing::chunk(b);
     let mut events = Vec::with_capacity(spans.len());
     let mut output = Vec::new();
-    let mut chunk = binxml::Chunk::new(b);
+    let mut readers = readers(b);
     'spans: for &span in &spans {
         let mut next = Some(span);
         while let Some(span) = next {
-            let event = decode(mode, file, base, b, &mut chunk, span, line);
+            let event = decode(mode, file, base, b, &mut readers, span, line);
             if output.len() + event.length > 512 * 1024 {
                 events.clear();
                 output.clear();
