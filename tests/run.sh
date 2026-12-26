@@ -27,5 +27,6 @@ check windows.py "$samples"
 check streams.py "$samples"
 check fuzz.py "$samples" 3000
 check removed.py "$samples/Security_short_selected.evtx" 4 hidden.evtx
+check edits.py "$samples/security.evtx"
 check mutate_sample.py "$samples/Security_short_selected.evtx"
 echo "all tests passed"
