@@ -9,39 +9,6 @@ pub fn string(out: &mut Vec<u8>, text: &str) {
     out.push(34);
 }
 
-fn xml(out: &mut Vec<u8>, item: &Element) -> bool {
-    out.push(b'<');
-    out.extend_from_slice(item.name.as_bytes());
-    for (key, value) in &item.attributes {
-        out.push(32);
-        out.extend_from_slice(key.as_bytes());
-        out.extend_from_slice(b"=\"");
-        escape(out, value.as_bytes(), true);
-        out.push(34);
-        if out.len() > LIMIT {
-            return false;
-        }
-    }
-    out.push(b'>');
-    for child in &item.children {
-        match child {
-            Node::Element(e) => {
-                if !xml(out, e) {
-                    return false;
-                }
-            }
-            Node::Text(s) => escape(out, s.as_bytes(), true),
-        }
-        if out.len() > LIMIT {
-            return false;
-        }
-    }
-    out.extend_from_slice(b"</");
-    out.extend_from_slice(item.name.as_bytes());
-    out.push(b'>');
-    out.len() <= LIMIT
-}
-
 fn json(out: &mut Vec<u8>, item: &Element) -> bool {
     out.extend_from_slice(b"{\"name\":");
     string(out, &item.name);
@@ -100,7 +67,9 @@ pub fn record(
     if matches!(mode, Format::Sigma) {
         crate::sigma::record(out, file, offset, id, written, tree)?;
     } else if matches!(mode, Format::Xml) {
-        if !xml(out, tree) {
+        if binxml::line(out, tree) {
+            return Ok(());
+        } else {
             return Err("output limit");
         }
     } else {

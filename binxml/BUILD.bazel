@@ -3,7 +3,7 @@ load("@rattle//bazel:rules.bzl", "rattle_library", "rattle_test")
 rattle_library(
     name = "binxml",
     visibility = ["//visibility:public"],
-    deps = ["@rattle//library/std"],
+    deps = ["//document", "@rattle//library/std"],
 )
 
 rattle_test(

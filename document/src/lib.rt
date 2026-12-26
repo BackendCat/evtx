@@ -1,0 +1,77 @@
+#![targets("x86_64-linux")]
+
+use std::marker::Model;
+use quoting::escape;
+
+#[derive(Drop)]
+pub enum Node {
+    Text(String),
+    Element(Element),
+}
+
+#[derive(Drop)]
+pub struct Element {
+    pub name: String,
+    pub attributes: Vec<(String, String)>,
+    pub children: Vec<Node>,
+}
+
+impl Model for Node {
+    ghost Value = { specs.Child };
+    ghost Text = { specs.value };
+    ghost Element = { λ it. specs.element it.0 it.1 it.2 };
+    ghost any = { specs.value [] };
+}
+
+impl Model for Element {
+    ghost Value = { specs.Item };
+    ghost Element = { λ name attributes children. (name, attributes, specs.forest children) };
+    ghost any = { ([], [], specs.empty) };
+}
+
+#[total]
+fn attributes(out: &mut Vec<u8>, pairs: &[(String, String)])
+    ensures { out.new ≡ out.old ++ specs.attributes pairs.now }
+{
+    for pair in pairs {
+        out.push(32);
+        out.extend_from_bytes(pair.0.as_bytes());
+        out.extend_from_bytes(b"=\"");
+        escape(out, pair.1.as_bytes(), true);
+        out.push(34);
+    }
+}
+
+#[total]
+fn xml(out: &mut Vec<u8>, item: &Element)
+    ensures { out.new ≡ out.old ++ specs.document item.now }
+{
+    out.push(60);
+    out.extend_from_bytes(item.name.as_bytes());
+    attributes(out, &item.attributes);
+    out.push(62);
+    for child in &item.children {
+        match child {
+            Node::Text(text) => escape(out, text.as_bytes(), true),
+            Node::Element(nested) => xml(out, nested),
+        }
+    }
+    out.extend_from_bytes(b"</");
+    out.extend_from_bytes(item.name.as_bytes());
+    out.push(62);
+}
+
+#[total]
+pub fn line(out: &mut Vec<u8>, root: &Element) -> bool
+    ensures accepted { result ≡ true → (out.new ≡ specs.document root.now ++ [ 10 ]) × (length out.new ≤ 8388608) }
+    ensures refused { result ≡ false → (8388608 ≤ length (specs.document root.now)) × (out.new ≡ []) }
+{
+    out.clear();
+    xml(out, root);
+    if out.len() >= 8388608 {
+        out.clear();
+        return false;
+    }
+    out.push(10);
+    true
+}

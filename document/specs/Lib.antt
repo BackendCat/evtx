@@ -1,0 +1,52 @@
+from Prim.Native.Nat use ℕ, ◌+◌
+from Rattle.quoting.specs use encoded
+from std.Bool use true
+from std.List use List, [], ◌++◌, ◌∷◌
+
+abbrev pub Bytes : Type 0
+Bytes = List ℕ
+
+abbrev pub Attributes : Type 0
+Attributes = List (Bytes × Bytes)
+
+-- An ordered forest. A branch has both a child forest and later siblings.
+pub data Forest : Type 0 where
+  empty : Forest
+  text : Bytes → Forest → Forest
+  tag : Bytes → Attributes → Forest → Forest → Forest
+
+pub data Child : Type 0 where
+  value : Bytes → Child
+  element : Bytes → Attributes → Forest → Child
+
+abbrev pub forest : List Child → Forest
+forest [] = empty
+forest (value s ∷ rest) = text s (forest rest)
+forest (element n a cs ∷ rest) = tag n a cs (forest rest)
+
+abbrev pub attributes : Attributes → Bytes
+attributes [] = []
+attributes (p ∷ rest) =
+  [ 32 ] ++ p.0 ++ [ 61, 34 ] ++ encoded true p.1 ++ [ 34 ] ++ attributes rest
+
+abbrev pub opening : Bytes → Attributes → Bytes
+opening n a = [ 60 ] ++ n ++ attributes a ++ [ 62 ]
+
+abbrev pub closing : Bytes → Bytes
+closing n = [ 60, 47 ] ++ n ++ [ 62 ]
+
+abbrev pub xml : Forest → Bytes
+xml empty = []
+xml (text s rest) = encoded true s ++ xml rest
+xml (tag n a cs rest) = opening n a ++ xml cs ++ closing n ++ xml rest
+
+abbrev pub count : Forest → ℕ
+count empty = 0
+count (text _ rest) = 1 + count rest
+count (tag _ _ cs rest) = 1 + count cs + count rest
+
+abbrev pub Item : Type 0
+Item = Bytes × Attributes × Forest
+
+abbrev pub document : Item → Bytes
+document it = opening it.0 it.1 ++ xml it.2 ++ closing it.0
