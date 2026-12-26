@@ -127,6 +127,8 @@ fn run() -> io::Result<bool> {
     let mut found = false;
     for arg in std::env::args_os().skip(1) {
         let Some(path) = arg.as_os_str().to_str() else {
+            found = true;
+            options = false;
             dump.account.note("", 0, "path is not UTF-8", true)?;
             continue;
         };
