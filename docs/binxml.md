@@ -61,11 +61,11 @@ CLI tree. A marked document includes the partial comment. If the
 document length is below 8388608, line returns exactly those bytes
 and LF. Otherwise it returns false and an empty buffer. The caller
 reports the record offset and output limit. Execution can stop in
-mid-entity expansion once the limit is reached. A complete entity takes
-at most six bytes. The checked bound on unfinished XML at helper
-returns is 8388613 bytes. This counts length, excluding spare capacity.
+mid-entity expansion once the limit is reached. An escaped byte takes
+at most eight bytes including a mark like `[U+0001]`. The checked bound on unfinished XML at helper
+returns is 8388615 bytes. This counts length, excluding spare capacity.
 
-In the default JSON mode the caller supplies the metadata prefix
+In `--jsonl` the caller supplies the metadata prefix
 through the opening of the tree field. The checked json_line appends
 the ordered tree, closing brace and LF. A node has name, attributes
 and children, in that order. Attribute pairs and children retain the
@@ -82,8 +82,8 @@ next 4096-byte boundary after the BinXML start begins zeros through the
 trailer, treat that tail as lost. This is a heuristic. Keep complete text
 units before the inferred cut. Use [missing] for lost data. An erased
 type cannot establish NULL. Preserve dependent structure as uncertain.
-Replace illegal XML characters and broken surrogate units in scalar
-strings with underscores. Preserve all eight words of an invalid
+JSON preserves controls. XML marks forbidden characters as `[U+0001]`
+and similar names. Replace unpaired surrogate units with U+FFFD. Preserve all eight words of an invalid
 SYSTEMTIME. Preserve a fault offset and reason. Keep the source bytes
 for further examination. No guesses enter Sigma.
 
@@ -94,11 +94,12 @@ for further examination. No guesses enter Sigma.
   node and attribute retained costs another credit. Siblings share the
   remainder. This terminates for all inputs, including cyclic graphs.
   A result is a fault with position and reason, or a forest using at most
-  g logical units. Its XML uses at most 6g bytes. Both hold for any
+  g logical units. Its XML uses at most 8g bytes. Both hold for any
   chosen input budget g(n). An offset alone does not identify an
   expansion. The table is an argument to each token lookup.
 * The CLI charges input, with 65536 steps and 2097152 charged bytes per
-  record. It limits depth to 64 and chunks to 65536 bytes. Each repeated
+  record. The shared chunk budget is 524288 steps and 8388608 charged
+  bytes. It limits depth to 64 and chunks to 65536 bytes. Each repeated
   element costs another step. Each definition call charges its table and
   payload. Each selected scalar, name and nested fragment costs its input
   again. The checked charge operation subtracts both amounts or neither.
@@ -127,4 +128,7 @@ completed element, single Event root recognition, charging, ordered XML
 and JSON tree output and their size gates. They do not compose into
 a theorem about the full parser. Token dispatch, array iteration,
 Unicode and scalar conversion, recovery,
-JSON metadata, Sigma, scheduling and I/O rely on code review and tests.
+JSON metadata, flat fields, terminal escaping, scheduling and I/O rely
+on code review and tests. The last filter escapes DEL, C1 and selected
+Unicode controls and replaces U+FFFE and U+FFFF in XML. The CLI checks
+the 8 MiB line limit again after this filter.

@@ -1,71 +1,153 @@
-# Event lines
+# Fields, account and reasons
 
-Read UTF-8, split at byte 10, parse each JSON object once. The two streams
-have different purposes. Read stdout for events. Keep stderr for coverage
-and errors. Set --account-json for machine-readable stderr. Always check
-the exit code. An error can coexist with useful output.
+The events go to standard output, one on each line that ends with byte 10. The account and all messages go to standard error. Both are UTF-8, and
+JSON has one object on each line. Check the status too. A program that writes to a full disk can leave whole lines and still have lost some.
 
-## Flat input to Sigma
+Within 0.1, a later version can add fields, kinds and reasons. It doesn't change the meaning of those that are here.
 
-Run `evtx --sigma --account-json FILE...`. One object per projected record.
-For example, in samples/windows in omerbenamram/evtx v0.18.0, record 45 of
-the generated Windows log gives these fields on one line.
+## Flat events with `--flat`
+
+One field for each value, so that `jq 'select(.EventID == 4625)'` works. This line comes from record 45 of the
+[sample types.evtx](https://github.com/omerbenamram/evtx/tree/v0.18.0/samples/windows).
 
 ```json
 {"__file":"types.evtx","__offset":"26072","__id":"45","__written":"2026-10-29T23:45:11.7152207Z","Provider_Name":"EvtxTypes-Provider","Provider_Guid":"{b6e3f0a1-7c2d-4e5f-8a9b-0c1d2e3f4a5b}","EventID":7,"Version":"0","Level":"4","Task":"0","Opcode":"0","Keywords":"0x8000000000000000","TimeCreated_SystemTime":"2026-10-29T23:45:11.7152207Z","EventRecordID":"45","Correlation_ActivityID":"{e5476f3d-2ee8-0001-399a-85f6fe67dd01}","Execution_ProcessID":"8728","Execution_ThreadID":"3664","Channel":"EvtxTypes-Provider/Operational","Computer":"runnervmdaln5","Security_UserID":"S-1-5-21-3776380004-1005456608-3524014338-500","Label":"0x01d1d94457579612","FILETIME":"2016-07-08T18:12:51.6816402Z"}
 ```
 
-* Use exact keys. Treat System/EventID as an unsigned 16-bit integer.
-  Every other field is text. No implicit number, boolean or null conversion.
-  A missing value and an empty string are different.
-* System child text uses the element name. Attributes use an underscore,
-  as in Provider_Name. Use EventRecordID for rules. __id is the physical
-  record ID and can differ. __written is the record header time in UTC.
-  Join __file and __offset to file and start on the account.
-* EventData/Data with a nonempty Name uses that name exactly. Number the
-  unnamed ones Data[0], Data[1] and so on in encounter order. Binary data
-  uses uppercase hex, two digits per byte, with no prefix. EventData/Binary
-  has key Binary.
-* Keep nested paths such as UserData.Session.User and
-  UserData.Session.@Code. Use the same convention for other top-level
-  sections. Keep direct text in order. Omit namespace declarations.
-* A duplicate key, including a clash with reserved metadata or a System
-  field, refuses the projection for that record. No last value wins.
-  Data names starting with __ are reserved, even when unused.
-  Read the ordered tree to retain all occurrences. A refusal appears in
-  the account and causes status 1. Keep provenance out of keyword matching.
+| Field | What it is |
+|---|---|
+| `EventID` | The System event ID as a number from 0 to 65535. If it fails to parse, `--flat` keeps the text. All other values are strings, including process IDs. |
+| `Channel`, `Computer`, `Level`, ... | The text of an element in `System`. |
+| `TimeCreated_SystemTime`, `Provider_Name`, ... | An attribute there, behind an underscore. Windows normally gives UTC. |
+| `TargetUserName`, ... | `Data` in `EventData`, under its `Name`. |
+| `Data[0]`, `Data[1]` | `Data` without a name, counted in its order. |
+| `Binary` | Bytes as hex digits in capitals, two for each. |
+| `UserData.Session.User`, `UserData.Session.@Code` | An element and an attribute elsewhere, by their path. |
+| `EventData.Version` | `Data` whose name belongs to a field of `System`, or begins with `__`. |
+| `Name#2` | The next free suffix for a repeated name, starting at 2. |
+| `__file`, `__offset` | Path as read and byte offset of the record, starting at 0. |
+| `__id`, `__written` | The number and the time in the record's header. The time is 1601-01-01 in many exported logs. Prefer `TimeCreated_SystemTime`. |
+| `__partial` | `"true"` if the event is [marked](#events-that-are-marked-partial). |
 
-## Ordered tree
+Unnamed fields count only unnamed `Data` elements. Direct text is joined. An empty
+leaf with no other attributes gives `""`. An absent value has no field. A dot or
+an underscore in a supplied name can look like a path. Use `--jsonl` if structure matters.
 
-The default, also --jsonl, has file, offset, id and written as strings and
-tree as an object. An element has name, attributes (ordered pairs of text)
-and children (text or another element). For example, a minimal record is
+The reserved System keys are `EventID`, `Version`, `Level`, `Task`, `Opcode`,
+`Keywords`, `EventRecordID`, `Channel` and `Computer`, plus names starting with
+`Provider_`, `EventID_`, `TimeCreated_`, `Correlation_`, `Execution_` or `Security_`.
+
+In Bash, use `set -o pipefail` with `evtx --sigma FILES | sigma-hits --windows RULES`
+so a failure upstream reaches the caller. This view omits events with duplicate
+or reserved keys, a malformed numeric System event ID, or a partial result.
+Each omission gives damage and status 1 unless a failure takes precedence.
+An absent field stays absent. Both flat modes have limits on fields and paths.
+
+## Trees with `--jsonl` and `--xml`
+
+`--jsonl` has `file`, `offset`, `id` and `written` as text, and `tree`. Each element has `name`, `attributes` as pairs, and `children`, which are texts and
+elements in their order.
 
 ```json
 {"file":"sample.evtx","offset":"4608","id":"1","written":"1970-01-01T00:00:00.0000000Z","tree":{"name":"Event","attributes":[],"children":["ok"]}}
 ```
 
+`--xml` has one document on each line and nothing around them, so parse each line separately.
+
+The three JSON views preserve controls in values. For example, byte 1 in a
+text becomes `\u0001` and decodes back to the original character. XML 1.0
+cannot represent U+0000 through U+001F except tab, LF and CR, or U+FFFE and
+U+FFFF. Only `--xml` substitutes names such as `[U+0001]` and `[U+FFFF]`.
+A control alone never drops an event. Size limits still apply after escaping.
+DEL, C1 controls and selected direction or line controls use escapes such
+as `\u009B` and `&#x9B;`. Decoding can put controls back on your terminal.
+
+## Events that are marked partial
+
+Look for `"partial":true` in a tree, `"__partial":"true"` in flat JSON or
+`<!-- partial -->` before XML. Match the file and record offset to the account.
+It names one reason. A damaged tail takes precedence over a value repair.
+
+- An XML substitution above is a note. A broken UTF-16 pair becomes U+FFFD,
+  and `[invalid SYSTEMTIME ...]` shows all eight words of a bad date. Those
+  repairs are notes in the three views that emit them.
+- A recovered fragment can have `[missing]` for lost data. A complete event
+  can have unexpected bytes behind it. Both count as damage.
+
+A marker can also occur literally. Keep the original file.
+
 ## Account
 
-Each span has file, kind, start and end. Offsets are decimal strings in
-bytes from the start of the file. End is exclusive. Kinds are file-header,
-chunk-header, record, partial, zero and unreadable. An ID accompanies a framed
-candidate. An unreadable span has at and reason. Independent diagnostics
-have kind error or info, file, at and reason, without start or end.
-An event output failure invalidates stdout. The reader continues the
-account when stderr still works. A failed account stream can lose spans.
-Use a separate source ID if a path refers to different acquisitions.
+`--account` writes lines for people. Here is a line from `--account-json`.
 
-## Partial recovery
+```json
+{"file":"post-Security.evtx","kind":"partial","start":"73608","end":"75248","id":"104","at":"74280","reason":"bytes after end token","damage":true}
+```
 
-The ordered stream adds a top-level boolean `"partial":true` on a
-recovered event. The matching account kind is `partial`. It carries an
-ID, span, fault location and reason. Exit status is 1. XML uses a leading
-`<!-- partial -->` comment. Many XML parsers discard comments. Join lines
-to record and partial spans in order before filtering. Do not identify
-repairs by searching the text for underscores or brackets. Real data
-can contain the same characters.
+The lines with `start` and `end` divide each input. Each begins where the one before ended, from 0 to the last byte that was read. Offsets are decimal
+text, since JSON numbers can lose digits. `end` is exclusive. A separate `info` or `error` can give `at` without a span.
+Each input starts over at 0, even a repeated path. Keep files in separate runs
+if their names would coincide. With an account, stderr has no summary.
 
-Sigma stays strict. It emits no partial events. Its account keeps those
-ranges unreadable. A torn frame and the gap before the verified suffix
-can share a single unreadable span there.
+| `kind` | |
+|---|---|
+| `file-header`, `chunk-header` | A header. With a `reason`, something in it is odd. |
+| `record` | An event. `id` is its number in the record's header. |
+| `partial` | An event that is marked. |
+| `zero` | Only zero bytes. A separate error can report a missing chunk. |
+| `unused` | Nonzero slack after the declared end of live data. |
+| `unreadable` | Everything else. |
+| `info`, `error` | No range, but a fact about the file, `at` a byte. |
+
+`"damage":true` stands on each line that makes the status 1. An `error` without it means that the program could not do its work, and makes the status 2.
+
+## Reasons
+
+A log is a header of 4 KiB and then blocks of 64 KiB, which Windows calls chunks.
+
+**Damage.** Events can be missing, incomplete or changed.
+
+| `reason` | What it means |
+|---|---|
+| `bytes after end token` | Hidden bytes behind an event, inside its record. `eventlogedit` and tools like it leave this. |
+| `chunk out of sequence`, `broken circular sequence` | The event numbers jump between two blocks. |
+| `record ID out of sequence` | They jump inside a block. |
+| `records after the last one are gone` | The file header has counted more events than there are. |
+| `last record offset`, `last record ID`, `last record in empty chunk`, `inconsistent number and ID ranges` | The events of a block are not those that its header names. |
+| `record data CRC` | The checksum over live records failed. Decoding still runs. |
+| `chunk header CRC`, `chunk header size`, `file CRC`, `header sizes or version`, `inconsistent chunk numbers`, `CRC flags disagree` | A header is wrong, or contradicts another. |
+| `record size`, `record size copy`, `record signature`, `short record`, `gap after torn frame` | A framing fault or an uncertain range beside it. |
+| `chunk signature`, `free space offset` | A whole block could not be read. |
+| `declared chunk is empty` | A block that should hold events is zero. |
+| `short chunk`, `missing declared chunks`, `short file header`, `missing file header` | Fewer bytes than expected. |
+| `file signature` | This is no `.evtx` file, or its beginning was overwritten. Blocks are read all the same. |
+| `output limit` | An event of more than 8 MiB was left out. |
+| `expansion budget`, `expansion budget of the chunk` | Events that unpack to far more than real ones do were left out. |
+| `duplicate Sigma field`, `reserved Sigma field`, `Sigma field limit`, `Sigma field path limit`, `invalid System EventID` | Left out of `--sigma`. The two limits, 1024 fields and names of 4096 bytes, hold for `--flat` too. |
+
+Any other reason on an event is a place where [its encoding](binxml.md) breaks a rule, and the event is left out. These include `attribute list size`,
+`bad ANSI byte`, `binary array without item lengths`, `dependency index`, `duplicate expanded attribute`, `duplicate or excess attribute`, `element size`,
+`expected a single Event`, `expected attribute`, `expected start tag close`, `expected template instance`, `fragment version`, `invalid array element`,
+`invalid namespace binding`, `invalid pointer width`, `invalid XML name`, `missing end token`, `name offset`, `name terminator`, `namespace limit`,
+`nesting limit`, `odd UTF-16 byte count`, `outside chunk`, `processing instruction`, `reserved descriptor byte`,
+`substitution count`, `substitution index`, `template cycle`, `template ID mismatch`, `template instance version`, `template offset`, `template size`,
+`truncated field`, `unbound namespace prefix`, `unexpected BinXML token`, `unknown entity`, `unknown span`, `unknown substitution type`, `unknown value type`,
+`unsized literal`, `wrong scalar width`, `XML name hash`.
+
+**Notes.** No event is missing by these alone.
+
+| `reason` | What it means |
+|---|---|
+| `dirty file header`, `next record ID is behind the records` | The log was copied while it was open, or never closed. Its header is older than its events. |
+| `chunk beyond declared count` | Events in blocks that this old header doesn't count. They were read. Some programs skip them. |
+| `oldest chunk follows the newest` | A log of a fixed size went round. |
+| `nonzero slack` | Old bytes behind the last event of a block. Whole older events in them are counted, and not read. |
+| `illegal XML character` | XML alone shows a named mark. JSON keeps the character. |
+| `unpaired surrogate`, `invalid SYSTEMTIME` | A value was repaired. With `--sigma` the event is refused as damage. |
+| `file declares no CRC`, `chunk declares no CRC` | The corresponding checksum test is skipped. |
+| `framing resumed from live suffix` | Reading went on behind a broken event. |
+| `unknown file flags`, `unknown chunk flags`, `file header padding` | Something in a header that this program doesn't know. |
+| `table link outside live data`, `table cycle or duplicate entry`, `invalid name in table`, `overlapping name entries`, `XML name hash in table`, `wrong name bucket`, `short template in table`, `invalid template in table` | The lookup tables of a block are broken. The events were read without them. |
+
+**Failures** include `cannot open file`, `cannot stat file`, `cannot read folder`, `no .evtx file in folder`, `expected a regular file`,
+`path is not UTF-8`, `incomplete read`, `unexpected data or read error after file size`, `event output failure, stream incomplete`, `output failure`. Please report an internal failure such as `account does not cover the file`, `chunk worker disconnected`, `chunk worker unavailable`.
