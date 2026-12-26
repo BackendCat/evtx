@@ -51,11 +51,9 @@ impl<'a> Chunk<'a> {
         };
         let mut roots = Vec::new();
         decoder.fragment(stream, None, &mut roots, 0)?;
-        if roots.len() == 1 {
+        if document::root(&roots) {
             if let Some(Node::Element(root)) = roots.pop() {
-                if root.name == "Event" {
-                    return Ok((root, decoder.fault));
-                }
+                return Ok((root, decoder.fault));
             }
         }
         Err((start, "expected a single Event"))
@@ -138,11 +136,7 @@ impl Decoder<'_> {
                 loop {
                     *c = body;
                     self.charge(at, 1)?;
-                    if let Some(element) =
-                        self.element(c, token == 65, values, depth + 1, &mut choices)?
-                    {
-                        out.push(Node::Element(element));
-                    }
+                    self.element(c, token == 65, values, depth + 1, &mut choices, out)?;
                     if !choices.advance() {
                         break;
                     }
@@ -210,7 +204,8 @@ impl Decoder<'_> {
         values: Option<&[document::Field]>,
         depth: usize,
         repeat: &mut Repetition,
-    ) -> Read<Option<Element>> {
+        out: &mut Vec<Node>,
+    ) -> Read<()> {
         let dependency = c.pos;
         let dep = if values.is_some() { c.short()? } else { 65535 };
         let size = c.word()? as usize;
@@ -271,16 +266,16 @@ impl Decoder<'_> {
         if c.pos != expected {
             return Err((c.pos, "element size"));
         }
-        let include = document::include(values.unwrap_or(&[]), dep)
-            .ok_or((dependency, "dependency index"))?;
-        if !include {
-            return Ok(None);
-        }
-        Ok(Some(Element {
+        let item = Element {
             name,
             attributes,
             children,
-        }))
+        };
+        let (accepted, _) = document::finish(out, values.unwrap_or(&[]), dep, item);
+        if !accepted {
+            return Err((dependency, "dependency index"));
+        }
+        Ok(())
     }
 
     fn name(&mut self, c: &mut Cursor<'_>) -> Read<String> {

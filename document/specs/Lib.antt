@@ -5,7 +5,9 @@ pub from Rattle.document.specs.Binding use bind, short, word, Field, substitute,
 
 from Prim.Native.Nat use ℕ, ◌+◌
 from Rattle.quoting.specs use encoded
-from std.Bool use true, Bool, cond
+from std.Bool use true, Bool, cond, false
+from std.Option use Option, none, some
+from std.Path use ◌≡◌, refl
 from std.List use List, [], ◌++◌, ◌∷◌
 
 abbrev pub Bytes : Type 0
@@ -58,3 +60,16 @@ document it = opening it.0 it.1 ++ xml it.2 ++ closing it.0
 
 abbrev pub marked : Bool → Item → Bytes
 marked partial root = cond partial [ 60, 33, 45, 45, 32, 112, 97, 114, 116, 105, 97, 108, 32, 45, 45, 62 ] [] ++ document root
+
+abbrev pub finish : Option Bool → Item → List Child → List Child
+finish none item before = before
+finish (some false) item before = before
+finish (some true) item before = before ++ [ element item.0 item.1 item.2 ]
+
+abbrev pub accepted : Option Bool → Bool
+accepted none = false
+accepted (some _) = true
+
+abbrev pub name : Child → Bytes
+name (element n _ _) = n
+name (value _) = []

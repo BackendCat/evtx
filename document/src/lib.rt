@@ -2,6 +2,7 @@
 
 use std::marker::Model;
 use quoting::bounded;
+ghost { from native.List use get_elem? };
 
 #[derive(Drop)]
 pub enum Node {
@@ -327,4 +328,40 @@ pub fn reference(bytes: &[u8], at: usize, stop: usize, fields: &[Field])
         Some(x) => Ok((x, at + 3)),
         None => Err((at, 2)),
     }
+}
+
+// Attach the complete subtree in encounter order, after checking the
+// dependency against this instance. An absent slot is an error.
+#[total]
+pub fn finish(out: &mut Vec<Node>, fields: &[Field], dep: u16, item: Element) -> (bool, Option<Element>)
+    ensures accepted { result.0 ≡ specs.accepted (specs.include fields.now dep) }
+    ensures contents { out.new ≡ specs.finish (specs.include fields.now dep) item out.old }
+{
+    match include(fields, dep) {
+        Some(true) => {
+            out.push(Node::Element(item));
+            (true, None)
+        }
+        Some(false) => (true, Some(item)),
+        None => (false, Some(item)),
+    }
+}
+
+#[total]
+pub fn root(nodes: &[Node]) -> bool
+    ensures accepted {
+        result ≡ true → (length nodes.now ≡ 1) ×
+        ((n : specs.Child) → get_elem? nodes.now 0 ≡ Some n → specs.name n ≡ [ 69, 118, 101, 110, 116 ])
+    }
+    ensures refused {
+        result ≡ false → length nodes.now ≡ 1 →
+        (n : specs.Child) → get_elem? nodes.now 0 ≡ Some n → ¬ (specs.name n ≡ [ 69, 118, 101, 110, 116 ])
+    }
+{
+    if nodes.len() == 1 {
+        if let Node::Element(item) = &nodes[0] {
+            return item.name.as_bytes() == b"Event";
+        }
+    }
+    false
 }
