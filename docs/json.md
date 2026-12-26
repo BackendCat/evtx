@@ -90,9 +90,9 @@ from an incomplete stream.
 | Floating point | The shortest decimal that gives the same number back, without an exponent. Also `NaN`, `inf`, `-inf`. |
 | Boolean | `true` or `false`. Nonstandard values can make a whole array numeric. |
 | Bytes | Hex, capitals, as `01FE`. |
-| UTF-16 text | As it is, in any language, with zero characters inside. One zero at the end is dropped. |
+| UTF-16 text | Scalars drop one trailing zero. Internal zeros remain. |
 | ANSI text | Windows-1252. Bytes above 127 mark `unknown ANSI code page`. Match the source encoding. For GBK try `evtx_dump --ansi-codec gbk FILE`. |
-| Array | The element is repeated once for each item. |
+| Array | Empty supplies NULL. Substitutions in one element produce combinations. |
 | Embedded XML | Elements, if the log has it as binary XML. Text, if it has it as text. |
 | Empty text | `""`. |
 | Absent (NULL) | Usually an empty element. An optional attribute or element is left out. |
