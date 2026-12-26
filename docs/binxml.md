@@ -85,7 +85,7 @@ type cannot establish NULL. Preserve dependent structure as uncertain.
 JSON preserves controls. XML marks forbidden characters as `[U+0001]`
 and similar names. Replace unpaired surrogate units with U+FFFD. Preserve all eight words of an invalid
 SYSTEMTIME. Preserve a fault offset and reason. Keep the source bytes
-for further examination. No guesses enter Sigma.
+for further examination. Keep the partial mark in flat output.
 
 ## Bounds and proof boundary
 

@@ -7,7 +7,7 @@ Within 0.1, a later version can add fields, kinds and reasons. It doesn't change
 
 ## Flat events with `--flat`
 
-One field for each value, so that `jq 'select(.EventID == 4625)'` works. This line comes from record 45 of the
+One line per event, followed by a count and status. Fields are named so that `jq 'select(.EventID == 4625)'` works. This line comes from record 45 of the
 [sample types.evtx](https://github.com/omerbenamram/evtx/tree/v0.18.0/samples/windows).
 
 ```json
@@ -37,11 +37,39 @@ The reserved System keys are `EventID`, `Version`, `Level`, `Task`, `Opcode`,
 `Keywords`, `EventRecordID`, `Channel` and `Computer`, plus names starting with
 `Provider_`, `EventID_`, `TimeCreated_`, `Correlation_`, `Execution_` or `Security_`.
 
-In Bash, use `set -o pipefail` with `evtx --sigma FILES | sigma-hits --windows RULES`
-so a failure upstream reaches the caller. This view omits events with duplicate
-or reserved keys, a malformed numeric System event ID, or a partial result.
-Each omission gives damage and status 1 unless a failure takes precedence.
-An absent field stays absent. Both flat modes have limits on fields and paths.
+### End of a flat stream
+
+For a completed `--flat` run the last line is a separate object. This
+example means 63 event lines and exit status 0.
+
+```json
+{"__end":"evtx","records":63,"status":0}
+```
+
+There is one such line per invocation, even with multiple files or zero
+events. `records` counts the preceding event lines, including partial ones.
+`status` is the exit code, also on damage (1) or a failed input (2).
+Both are decimal JSON integers. Other views and the account have no end
+line. Help and usage errors do not start a stream.
+
+Only the writer can supply an exact `__end` key. Every event starts with
+`__file`, `__offset`, `__id` and `__written`. A `Data` name starting with
+`__` gets `EventData.` in front. Any other key made from log content that
+starts with `__` gets `Event.` in front, including keys assembled from
+attributes. Collisions only add suffixes. Quotes and newlines in values
+are escaped. Even an entire end object in a value remains text.
+
+The writer flushes events and diagnostics before writing the end line.
+A failed output, a closed pipe or an interrupted reader can leave only a
+prefix. Require a complete final line with LF, no further bytes and the
+right count. Check both the reported status and the process exit. A
+missing line means incomplete output, even when the file ends on a valid
+event. The line cannot detect deliberate editing of the output.
+
+In Bash use `set -o pipefail` with `evtx --flat FILES | sigma-hits --windows RULES`.
+Check `__partial` before interpreting fields. A recovered `EventID` can
+be the string `"[missing]"`. Do not infer that there were no matches
+from an incomplete stream.
 
 ## Trees with `--jsonl` and `--xml`
 
@@ -54,7 +82,7 @@ elements in their order.
 
 `--xml` has one document on each line and nothing around them, so parse each line separately.
 
-The three JSON views preserve controls in values. For example, byte 1 in a
+Both JSON views preserve controls in values. For example, byte 1 in a
 text becomes `\u0001` and decodes back to the original character. XML 1.0
 cannot represent U+0000 through U+001F except tab, LF and CR, or U+FFFE and
 U+FFFF. Only `--xml` substitutes names such as `[U+0001]` and `[U+FFFF]`.
@@ -70,7 +98,7 @@ It names one reason. A damaged tail takes precedence over a value repair.
 
 - An XML substitution above is a note. A broken UTF-16 pair becomes U+FFFD,
   and `[invalid SYSTEMTIME ...]` shows all eight words of a bad date. Those
-  repairs are notes in the three views that emit them.
+  repairs are notes.
 - A recovered fragment can have `[missing]` for lost data. A complete event
   can have unexpected bytes behind it. Both count as damage.
 
@@ -123,7 +151,7 @@ A log is a header of 4 KiB and then blocks of 64 KiB, which Windows calls chunks
 | `file signature` | This is no `.evtx` file, or its beginning was overwritten. Blocks are read all the same. |
 | `output limit` | An event of more than 8 MiB was left out. |
 | `expansion budget`, `expansion budget of the chunk` | Events that unpack to far more than real ones do were left out. |
-| `duplicate Sigma field`, `reserved Sigma field`, `Sigma field limit`, `Sigma field path limit`, `invalid System EventID` | Left out of `--sigma`. The two limits, 1024 fields and names of 4096 bytes, hold for `--flat` too. |
+| `flat field limit`, `flat field path limit` | Flat output allows 1024 fields including metadata and 4096 bytes per path or key before adding a duplicate suffix. Try `--jsonl`. |
 
 Any other reason on an event is a place where [its encoding](binxml.md) breaks a rule, and the event is left out. These include `attribute list size`,
 `bad ANSI byte`, `binary array without item lengths`, `dependency index`, `duplicate expanded attribute`, `duplicate or excess attribute`, `element size`,
@@ -143,7 +171,7 @@ Any other reason on an event is a place where [its encoding](binxml.md) breaks a
 | `oldest chunk follows the newest` | A log of a fixed size went round. |
 | `nonzero slack` | Old bytes behind the last event of a block. Whole older events in them are counted, and not read. |
 | `illegal XML character` | XML alone shows a named mark. JSON keeps the character. |
-| `unpaired surrogate`, `invalid SYSTEMTIME` | A value was repaired. With `--sigma` the event is refused as damage. |
+| `unpaired surrogate`, `invalid SYSTEMTIME` | A value was repaired. |
 | `file declares no CRC`, `chunk declares no CRC` | The corresponding checksum test is skipped. |
 | `framing resumed from live suffix` | Reading went on behind a broken event. |
 | `unknown file flags`, `unknown chunk flags`, `file header padding` | Something in a header that this program doesn't know. |

@@ -32,7 +32,7 @@ timestamp, ID or header. The CLI decides severity and supplies English reasons.
 | The reader refuses a template that refers to itself and reports exhaustion of a shared chunk budget. | tests | `tests/values.py` `limits`, `tests/hostile.py` `small_output` |
 | For a supplied tree the XML and JSON tree renderers preserve order and produce the specified line within 8 MiB including LF, or clear the buffer if too large. | proof | `document/src/lib.rt`, `line`, `json_line` |
 | In escaped strings a quote cannot end a JSON value early and no raw byte below 32 remains in XML. | proof | `quoting/specs/Lib.antt`, `protected_json` and `protected_xml` |
-| XML shows a name for a forbidden control. The three JSON views preserve the character. The final line still has to fit after terminal escaping. | proof, and tests for decoding, metadata, flat output and the final filter | `line`, `json_line`, `tests/screen.py` `terminal`, `tests/values.py` `limits` |
+| XML shows a name for a forbidden control. Both JSON views preserve the character. The final line still has to fit after terminal escaping. | proof, and tests for decoding, metadata, flat output and the final filter | `line`, `json_line`, `tests/screen.py` `terminal`, `tests/values.py` `limits` |
 
 The renderer assumes suitable names and a caller-supplied JSON prefix.
 The [expansion model](binxml.md#bounds-and-proof-boundary) starts with
@@ -44,12 +44,19 @@ charge in the right place. Only the CLI joins these parts and handles files.
 | Promise | Held by | Where |
 |---|---|---|
 | For each record emitted on the sample logs, the other views emit a corresponding line or report damage at that offset. | tests | `tests/formats.py` `compare` and `audit` |
-| A duplicate flat key gets a suffix. In the rules view it costs an event and sets status 1. | tests | `tests/projection.py` `flat` and `project` |
+| A duplicate flat key gets a suffix. Keys from the log cannot supply `__end` or `__partial`. | tests | `tests/projection.py` `project`, including a forged final line and an attribute |
+| A completed flat dump ends with one `{"__end":"evtx","records":N,"status":S}` line. N counts events, S is the exit status. Neither can be supplied by the log. | tests | `tests/io_errors.py` `completed`, `tests/formats.py` `check` |
+| The CLI flushes both streams before sending the final line. It withholds the line on a failed event or account write. | tests | `tests/io_errors.py`, full sinks, closed pipe and interrupted writer |
 | Worker count and retrying a large batch leave order and bytes unchanged. | tests | `tests/order.py` `compare` |
 | A second read sees the current copy. Reading leaves input bytes and names alone. Repeated arguments repeat output. | tests | `tests/lifetime.py` `history` |
 | Damage gives status 1. Argument and I/O errors take precedence with 2. A full event sink can leave a complete account and incomplete output. | tests | `tests/io_errors.py` `invoke`, `tests/screen.py` `folders` |
 | The overview reports an event count and time range when times are available, and flags damage near the affected file. | tests | `tests/readme.py`, `tests/screen.py` `folders` |
 | Offsets beyond 4 GiB survive in JSON. | tests | `tests/hostile.py` `four_gigabytes` with a sufficient file size limit |
+
+Flat event metadata comes from the CLI. It prefixes log keys starting with
+`__` and escapes newlines in values. Require the [final line](json.md#end-of-a-flat-stream)
+and check its count, status and the process exit. The trailer only describes
+what was emitted. An unreadable event can give status 1 and a correct count.
 
 ## What we rely on
 

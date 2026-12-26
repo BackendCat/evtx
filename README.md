@@ -60,13 +60,16 @@ a new private directory outside the copy. Redirecting into a log can erase it.
 | Command | Result |
 |---|---|
 | `evtx Logs` | Counts, UTC time ranges and damage. Searches folders below Logs for names ending in `.evtx`, ignoring case. |
-| `evtx --flat Logs` | One JSON object per event with fields for queries. |
+| `evtx --flat Logs` | One JSON object per event, then one final count and status. |
 | `evtx --jsonl Logs` | The ordered tree, record ID, source path and byte offset. |
 | `evtx --xml Logs` | One document per line. XML marks a forbidden character as `[U+0001]` or similar. JSON preserves it as an escape. |
 | `evtx --account Logs` | A byte account on stderr. Look for `DAMAGE`. Use `--account-json` for programs. |
 
-`evtx --sigma Logs | sigma-hits --windows RULES` omits ambiguous or partial
-events with status 1 from evtx. In Bash, use `set -o pipefail` to catch this.
+For rules use `evtx --flat FILES | sigma-hits --windows RULES`. In Bash set
+`set -o pipefail` so a failed read reaches the caller. The last flat line
+looks like `{"__end":"evtx","records":126,"status":1}`. Check the count and
+status. A missing [end line](docs/json.md#end-of-a-flat-stream) means
+the stream is incomplete.
 
 Keep the account beside the events. For example, run
 `evtx --flat --account-json Logs > events.jsonl 2> account.jsonl`.

@@ -9,8 +9,9 @@ event log folder to see counts, time ranges and damaged files. Use
 - `--flat` writes named fields for queries. `--jsonl` keeps the tree.
   Both preserve control characters as escapes. `--xml` marks characters
   that XML cannot represent, for example `[U+0001]`.
-- `--sigma` keeps controls but refuses ambiguous fields and partial
-  events. Check the status even if the output looks complete.
+- `--flat` ends with a record count and status. Check this line before
+  accepting a rule search as complete. A missing line means the stream
+  is incomplete.
 - Old bytes in unused space give a note. Damage gives status 1.
   Argument and I/O failures take precedence with status 2.
 
