@@ -213,7 +213,7 @@ A log is a header of 4 KiB and then blocks of 64 KiB, which Windows calls chunks
 | `file signature` | This is no `.evtx` file, or its beginning was overwritten. Blocks are read all the same. |
 | `name not printable as XML` | XML forbids escapes in names. Try `--jsonl`. |
 | `output limit` | The event exceeds 8 MiB. |
-| `expansion budget`, `expansion budget of the chunk` | Events that unpack to far more than real ones do were left out. |
+| `expansion budget`, `expansion budget of the chunk` | Shared limits can also omit later small events. |
 | `flat field limit`, `flat field path limit` | Flat output allows 1024 fields including metadata and 1024 bytes per path or key before adding a duplicate suffix. Try `--jsonl`. |
 | `flat key budget of the record` | The quoted keys exceed 16 times this record's byte span. Flat output skips the whole event and reports damage, even in slack. Later records have their own allowance. Try `--jsonl`. |
 
@@ -230,8 +230,8 @@ Any other reason on an event is a place where [its encoding](binxml.md) breaks a
 
 | `reason` | What it means |
 |---|---|
-| `dirty file header`, `next record ID is behind the records` | The log was copied while it was open, or never closed. Its header is older than its events. |
-| `chunk beyond declared count` | Events in blocks that this old header doesn't count. They were read. Some programs skip them. |
+| `dirty file header`, `next record ID is behind the records` | No clean close or a stale next ID. |
+| `chunk beyond declared count` | Extra block. Check its record spans. |
 | `oldest chunk follows the newest` | A log of a fixed size went round. |
 | `nonzero slack` | Old bytes behind the last event of a block. By default the overview counts possible frames. |
 | `event in slack` | An old record in unused space was read. The account gives it `source` `slack`. An undecodable frame there is `unreadable` without `damage`. An output limit that drops a decoded event still reports `damage`. |
