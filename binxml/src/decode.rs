@@ -4,6 +4,7 @@ use crate::{Element, Node, Read, value};
 
 struct Decoder {
     active: Vec<usize>,
+    scope: crate::names::Scope,
     work: usize,
     tokens: usize,
 }
@@ -12,6 +13,7 @@ pub fn decode(chunk: &[u8], start: usize, end: usize) -> Read<Element> {
     let stream = Cursor::new(chunk, start, end)?;
     let mut decoder = Decoder {
         active: Vec::new(),
+        scope: crate::names::Scope::new(),
         work: 2097152,
         tokens: 65536,
     };
@@ -205,6 +207,7 @@ impl Decoder {
                 return Err((c.pos, "attribute list size"));
             }
         }
+        let checkpoint = self.scope.enter(dependency, &name, &attributes)?;
         let mut children = Vec::new();
         match c.byte()? {
             2 => loop {
@@ -217,6 +220,7 @@ impl Decoder {
             3 => {}
             _ => return Err((c.pos - 1, "expected start tag close")),
         }
+        self.scope.leave(checkpoint);
         if c.pos != expected {
             return Err((c.pos, "element size"));
         }
@@ -254,7 +258,7 @@ impl Decoder {
             c.pos = name.pos;
         }
         let text = value::unicode(raw, offset + 8)?;
-        if !valid_name(&text) {
+        if !crate::names::valid(&text) {
             return Err((offset, "invalid XML name"));
         }
         Ok(text)
@@ -322,25 +326,4 @@ fn substitution<'a>(
         .and_then(|list| list.get(i))
         .ok_or((c.pos - 3, "substitution index"))?;
     repeat.item(*slot)
-}
-
-fn valid_name(text: &str) -> bool {
-    let mut first = true;
-    for c in text.chars() {
-        if c == ':' {
-            if first {
-                return false;
-            }
-            first = true;
-            continue;
-        }
-        if !(c == '_'
-            || c.is_alphabetic()
-            || (!first && (c.is_ascii_digit() || c == '.' || c == '-')))
-        {
-            return false;
-        }
-        first = false;
-    }
-    !first && text.matches(':').count() <= 1
 }
