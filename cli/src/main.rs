@@ -110,13 +110,18 @@ impl Dump {
         if batch.events.is_empty() {
             let mut chunk = binxml::Chunk::new(b);
             for span in batch.spans {
-                let event =
-                    batch::decode(self.mode, file, base, b, &mut chunk, span, &mut self.line);
-                if self.wanted() && self.output.write_all(&self.line[..event.length]).is_err()
-                {
-                    self.output_error(file)?;
+                let mut next = Some(span);
+                while let Some(span) = next {
+                    let event =
+                        batch::decode(self.mode, file, base, b, &mut chunk, span, &mut self.line);
+                    next = event.hidden;
+                    if self.wanted()
+                        && self.output.write_all(&self.line[..event.length]).is_err()
+                    {
+                        self.output_error(file)?;
+                    }
+                    self.publish(file, base, b, event)?;
                 }
-                self.publish(file, base, b, event)?;
             }
         } else {
             let mut pos = 0;

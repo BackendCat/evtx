@@ -69,6 +69,9 @@ pub fn explain(why: &str) -> &'static str {
         "bytes after end token" => {
             "an event is followed by hidden bytes. Tools that delete events leave this"
         }
+        "event hidden behind another" => {
+            "a removed event is still there. It is in the output, marked partial"
+        }
         "record size" | "record size copy" | "record signature" | "short record" => {
             "a broken event. If some of it could be read, it is marked partial"
         }

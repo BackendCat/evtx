@@ -5,6 +5,7 @@ EXAMPLES is the folder examples/ of fox-it/danderspritz-evtx. A line with only .
 Without arguments it only checks that each option in the texts is one of the program, and that the texts are ASCII.
 """
 
+import json
 import os
 from pathlib import Path
 import re
@@ -57,4 +58,11 @@ if len(sys.argv) > 1:
             assert re.fullmatch(pattern, run.stdout), (call, run.stdout, run.stderr)
             shown += 1
     assert shown >= 3
+    # The event that was hidden in one log is in the other, which was copied before.
+    events = []
+    for name in ('pre', 'post'):
+        run = subprocess.run([program, '--jsonl', f'{examples}/{name}-Security.evtx'], capture_output=True, text=True)
+        events += [e for e in map(json.loads, run.stdout.splitlines()) if e['id'] == '105' and
+                   (name == 'pre' or e['offset'] == '74288')]
+    assert len(events) == 2 and events[0]['tree'] == events[1]['tree'] and events[1]['partial']
     print(shown, 'calls of README.md give what it shows')

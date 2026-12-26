@@ -3,7 +3,7 @@
 import json
 import os
 import resource
-from struct import pack, pack_into
+from struct import pack, pack_into, unpack_from
 import subprocess
 import time
 from tempfile import TemporaryFile
@@ -86,6 +86,34 @@ def one_name():
     print(count, 'events with 1000 fields of one name in', round(time.monotonic() - start, 2), 's')
 
 
+def tails():
+    """Records behind the event of another: two in a row, one after a false head, and nothing but false heads."""
+    def covered(inner):
+        block = fx.chunk()
+        last, free = unpack_from('<II', block, 44)
+        block[free - 4:free - 4 + len(inner)] = inner
+        end = free + len(inner)
+        pack_into('<I', block, last + 4, end - last)
+        pack_into('<I', block, end - 4, end - last)
+        pack_into('<I', block, 48, end)
+        with open('tail.evtx', 'wb') as output:
+            output.write(fx.header() + fx.checksums(block))
+        start = time.monotonic()
+        child = subprocess.run([PROGRAM, '--flat', '--account-json', 'tail.evtx'], capture_output=True, timeout=30)
+        assert child.returncode == 1 and time.monotonic() - start < 3
+        spans = [row for row in map(json.loads, child.stderr.splitlines()) if 'start' in row]
+        assert all(a['end'] == b['start'] for a, b in zip(spans, spans[1:]))
+        return [json.loads(line).get('Event') for line in child.stdout.splitlines()[2:-1]], spans
+
+    word = lambda text: fx.record(9, b'', 1, text.encode('utf-16le'))
+    # The last four bytes of the block become the outer size, as when a tool writes it there.
+    assert covered(word('one') + word('two') + bytes(4))[0] == ['one', 'two']
+    false = pack('<IIQ', 0x2a2a, 16 + len(word('one')), 7)
+    events, spans = covered(false + word('one') + bytes(4))
+    assert events == ['one'] and [s['kind'] for s in spans if s.get('at')][-2:] == ['unreadable', 'partial']
+    assert covered(pack('<II', 0x2a2a, 28) * 7000)[0] == []
+
+
 def four_gigabytes():
     """A sparse log above 4 GiB. It takes no space, and offsets need 33 bits."""
     limit, _ = resource.getrlimit(resource.RLIMIT_FSIZE)
@@ -127,5 +155,6 @@ def many_faults():
 if __name__ == '__main__':
     small_output()
     one_name()
+    tails()
     four_gigabytes()
     many_faults()

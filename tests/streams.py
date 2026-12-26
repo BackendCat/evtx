@@ -41,10 +41,13 @@ def read(binary, mode, path):
         if span['kind'] in ('record', 'partial'):
             assert raw[start:start+4] == b'**\0\0'
             length = (end-start).to_bytes(4, 'little')
-            assert raw[start+4:start+8] == length
+            # A record that hides another claims the bytes of both.
+            tail = span.get('reason') == 'bytes after end token' and raw[end:end+4] == b'**\0\0'
+            size = int.from_bytes(raw[start+4:start+8], 'little')
+            assert size > end - start if tail else size == end - start
             if span.get('reason') == 'record size copy':
                 assert span['kind'] == 'partial' and raw[end-4:end] == bytes(4)
-            else:
+            elif not tail and span.get('reason') != 'event hidden behind another':
                 assert raw[end-4:end] == length
             assert int(span['id']) == int.from_bytes(raw[start+8:start+16], 'little')
             expected.append((span['start'], span['id'], span['kind'] == 'partial'))

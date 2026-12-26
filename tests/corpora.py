@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Reads whole public collections and counts what is refused. usage: corpora.py EVTX EVTX_DUMP FOLDER|TGZ...
 
-Compares the number of events with evtx_dump. Archives are
-read file by file, so that a gigabyte of logs takes the space of the largest one.
+Compares the number of events with evtx_dump, without the hidden ones that only
+this program reads. Archives are read file by file, so that a gigabyte of logs takes the space of the largest one.
 """
 
 from collections import Counter
@@ -38,8 +38,10 @@ def count(command):
         status = child.wait(timeout=300)
         account.seek(0)
         if '--account-json' in command:
-            reasons = {(row.get('damage', False), row['reason']) for row in map(json.loads, account)
-                       if 'reason' in row}
+            faults = [row for row in map(json.loads, account) if 'reason' in row]
+            reasons = {(row.get('damage', False), row['reason']) for row in faults}
+            # evtx_dump doesn't look behind an event.
+            lines -= sum(row['reason'] == 'event hidden behind another' and row['kind'] == 'partial' for row in faults)
             assert status == int(any(flag for flag, _ in reasons)), (command, status, reasons)
         else:
             reasons = set()

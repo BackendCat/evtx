@@ -1,10 +1,11 @@
-"""Hide one event as the eventlogedit tools do, and see who notices.
+"""Hide events as the eventlogedit tools do, and see who notices.
 
 The event before it is made longer, so that it covers the removed one. Then
 the numbers of the later events, the headers and all checksums are repaired.
 usage: removed.py EVTX SAMPLE NUMBER OUTPUT [OTHER PROGRAM...]
 """
 
+import json
 from pathlib import Path
 from struct import pack_into, unpack_from
 import subprocess
@@ -45,13 +46,17 @@ if __name__ == '__main__':
     data = bytearray(Path(sample).read_bytes())
     place = hide(data, int(number))
     Path(output).write_bytes(data)
-    # What this program says names the place where the hidden event begins.
-    account = subprocess.run([program, '--account', output], capture_output=True, text=True)
-    lines = [line for line in account.stderr.splitlines() if 'DAMAGE' in line]
-    print('\n'.join(lines))
-    assert account.returncode == 1 and len(lines) == 1
-    start, end = map(int, lines[0].split('[')[1].split(')')[0].split(','))
-    assert start < place < end and 'bytes after end token' in lines[0]
+    # The account names the place, and the output has the hidden event as it was before.
+    read = lambda file: subprocess.run([program, '--jsonl', '--account-json', file], capture_output=True, text=True)
+    before, after = read(sample), read(output)
+    lines = [json.loads(line) for line in after.stderr.splitlines() if '"damage":true' in line]
+    print(*lines, sep='\n')
+    assert after.returncode == 1
+    assert [line['reason'] for line in lines] == ['bytes after end token', 'event hidden behind another']
+    assert lines[0]['end'] == lines[1]['start'] == lines[1]['at'] == str(place)
+    event = lambda run: [e for e in map(json.loads, run.stdout.splitlines()) if e['offset'] == str(place)]
+    (old,), (found,) = event(before), event(after)
+    assert found.pop('partial') is True and found == old | {'file': output}
     for other in others:
         run = subprocess.run([other, output], capture_output=True, text=True)
         print(Path(other).name, 'status', run.returncode, 'stderr', repr(run.stderr[:200]))
