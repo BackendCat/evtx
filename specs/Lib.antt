@@ -250,13 +250,18 @@ subdivide a b c d mark prior rest before progress after =
 
 -- Slack subdivision never upgrades an arbitrary byte range into a record.
 -- 18 now means a remainder of the parent, not another parent to scan.
+-- Every complete frame starting in this remainder would run past
+-- the supplied bytes. This excludes skipping a candidate in a gap.
+abbrev pub Gap : List ℕ → ℕ → ℕ → Type 0
+Gap xs a b = (i j : ℕ) → a ≤ i → i < b → Framed xs i j → length xs < j
+
 abbrev pub Recovered : List ℕ → List Span → Type 0
 Recovered xs [] = Unit
 Recovered xs (s ∷ rest) =
-    ((s.2 ≡ 18) ⊎ ((s.2 ≡ 254) × Framed xs s.0 s.1)) × Recovered xs rest
+    (((s.2 ≡ 18) × Gap xs s.0 s.1) ⊎ ((s.2 ≡ 254) × Framed xs s.0 s.1)) × Recovered xs rest
 
 pub recovered_push : (xs : List ℕ) (a b k : ℕ) (ss : List Span)
-    → Recovered xs ss → ((k ≡ 18) ⊎ ((k ≡ 254) × Framed xs a b))
+    → Recovered xs ss → (((k ≡ 18) × Gap xs a b) ⊎ ((k ≡ 254) × Framed xs a b))
     → Recovered xs (ss ++ [ (a, b, k) ])
 recovered_push xs a b k [] ok step = (step, tt)
 recovered_push xs a b k (s ∷ ss) ok step =

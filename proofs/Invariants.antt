@@ -2,7 +2,7 @@ from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
 from Rattle.framing.crate.given use short_feed-given, table-given, feed-given, chunk-given, zero-given, suffix-given, slack-given
-from Rattle.framing.specs use feed as checksum, Entries, Checked, Covers, is_zero, Recovered
+from Rattle.framing.specs use feed as checksum, Entries, Checked, Covers, is_zero, Recovered, Gap
 from std.Path use ◌≡◌
 from Prim.Native.Nat use ◌<◌, ◌≤◌, ◌-◌
 from native.List use length
@@ -43,6 +43,7 @@ suffix = record {
 abbrev pub slack {𝓁} : slack-given {𝓁, _}
 slack = record {
   loop-pos = λ now. (now.gap ≤ now.pos) × (now.pos ≤ length now.bytes.now)
-    × Covers now.start now.gap now.parts × Recovered now.bytes.now now.parts;
+    × Covers now.start now.gap now.parts × Recovered now.bytes.now now.parts
+    × Gap now.bytes.now now.gap now.pos;
   loop-pos-measure = λ now. length now.bytes - now.pos;
 }
