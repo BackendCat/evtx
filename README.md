@@ -102,14 +102,14 @@ Work on a copy of `C:\Windows\System32\winevt\Logs`. Write elsewhere. Redirectin
 
 | Command | What you get |
 |---|---|
-| `evtx Logs` | Number of events, times (UTC) and damage. Reads every `.evtx` file, also in folders below. |
-| `evtx --summary Logs` | One row per file, for a first look at gaps, clock and clear notices. |
-| `evtx --recover --flat Logs` | Also old records in unused space, with `__source` `slack`. They are usual, and can be copies or of other logs. |
+| `evtx Logs` | Counts, UTC times and damage for all `.evtx` files below Logs. |
+| `evtx --summary Logs` | Gaps, clock changes and clear notices per file. |
+| `evtx --recover --flat Logs` | Old records in unused space (`__source` `slack`), possibly duplicates or from other logs. |
 | `evtx --carve --flat cut.bin` | Search for chunks without a file header. |
 | `evtx --flat Logs` | One JSON object per event, for `jq` and rules. |
 | `evtx --json Logs` | The same as a tree, in order. |
 | `evtx --xml Logs` | One XML document per line. |
-| `evtx --account Logs` | What each byte of each file is, on stderr. `--account-json` is for programs. |
+| `evtx --account Logs` | Byte ranges on stderr. Programs can use `--account-json`. |
 
 `__hidden` marks an event found inside another one, `__partial` a damaged or repaired one. [Both can apply](docs/json.md#origin-and-completeness).
 
@@ -127,9 +127,9 @@ The last line of `--flat` counts the events. [Without it](docs/json.md#end-of-a-
 |---|---|
 | 0 | No damage was found. **That is no proof that nobody touched the log.** |
 | 1 | Damage. Events can be missing or changed. What could be read was written. |
-| 2 | A file could not be read, the output could not be written, or the call was wrong. |
+| 2 | Read, write or usage error. |
 
-Whoever can write the file can also remove an event and leave no trace. Compare with a copy that they could not reach, such as forwarded events or a backup.
+Edits can leave no trace. Compare with protected backups or forwarded events.
 
 ## Other readers
 
@@ -137,12 +137,29 @@ Whoever can write the file can also remove an event and leave no trace. Compare 
 text. [danderspritz-evtx](https://github.com/fox-it/danderspritz-evtx)
 specializes in removed events. [Compare recovery on public files](docs/triage.md#other-readers).
 
-## Guarantees
+## Use it as a library
 
-In a proved [Rattle](https://github.com/anthropics/rattle) build, header,
-chunk and slack partitions cover their inputs without gaps or overlaps.
-[Proofs and tests](docs/guarantees.md) distinguish these local guarantees from
-the CLI checks on file offsets, decoding and output.
+In a [Rattle](https://github.com/anthropics/rattle) build, `framing::header` accounts for each input byte exactly once.
+The same [coverage guarantee](docs/guarantees.md) applies to chunk and slack partitions.
+The proof covers the supplied slice. Your code selects the bytes and handles errors.
+The API may change. [Build this example](docs/library.md).
+
+In `MODULE.bazel`
+
+```python
+bazel_dep(name = "rattle")
+bazel_dep(name = "evtx")
+```
+
+In `src/main.rs`
+
+```rust
+fn main() {
+    for (start, end, kind) in framing::header(b"ElfFile") {
+        println!("{start}..{end} short={}", kind == framing::SHORT_FILE);
+    }
+}
+```
 
 ## Limits
 
@@ -159,7 +176,7 @@ the CLI checks on file offsets, decoding and output.
 - [How to build, prove and test](CONTRIBUTING.md)
 - [Logs that an attacker wrote](SECURITY.md)
 
-Did it find something, or miss something? [Tell us](https://github.com/BackendCat/evtx/issues)
+[Report an issue](https://github.com/BackendCat/evtx/issues)
 
 ## License
 
