@@ -1,7 +1,7 @@
 #![targets("x86_64-linux")]
 
 use std::marker::Model;
-use quoting::escape;
+use quoting::bounded;
 
 #[derive(Drop)]
 pub enum Node {
@@ -30,35 +30,63 @@ impl Model for Element {
 }
 
 #[total]
-fn attributes(out: &mut Vec<u8>, pairs: &[(String, String)])
-    ensures { out.new ≡ out.old ++ specs.attributes pairs.now }
+fn attributes(out: &mut Vec<u8>, pairs: &[(String, String)]) -> bool
+    requires { length out.old < 8388608 }
+    ensures size { length out.new ≤ 8388613 }
+    ensures fits {
+        result ≡ true → (out.new ≡ out.old ++ specs.attributes pairs.now) × (length out.new < 8388608)
+    }
+    ensures full { result ≡ false → 8388608 ≤ length (out.old ++ specs.attributes pairs.now) }
 {
     for pair in pairs {
+        if pair.0.len() + 3 >= 8388608 - out.len() {
+            return false;
+        }
         out.push(32);
         out.extend_from_bytes(pair.0.as_bytes());
         out.extend_from_bytes(b"=\"");
-        escape(out, pair.1.as_bytes(), true);
+        if !bounded(out, pair.1.as_bytes()) || out.len() >= 8388607 {
+            return false;
+        }
         out.push(34);
     }
+    true
 }
 
 #[total]
-fn xml(out: &mut Vec<u8>, item: &Element)
-    ensures { out.new ≡ out.old ++ specs.document item.now }
+fn xml(out: &mut Vec<u8>, item: &Element) -> bool
+    requires { length out.old < 8388608 }
+    ensures size { length out.new ≤ 8388613 }
+    ensures fits {
+        result ≡ true → (out.new ≡ out.old ++ specs.document item.now) × (length out.new < 8388608)
+    }
+    ensures full { result ≡ false → 8388608 ≤ length (out.old ++ specs.document item.now) }
 {
+    if item.name.len() + 1 >= 8388608 - out.len() {
+        return false;
+    }
     out.push(60);
     out.extend_from_bytes(item.name.as_bytes());
-    attributes(out, &item.attributes);
+    if !attributes(out, &item.attributes) || out.len() >= 8388607 {
+        return false;
+    }
     out.push(62);
     for child in &item.children {
-        match child {
-            Node::Text(text) => escape(out, text.as_bytes(), true),
+        let fits = match child {
+            Node::Text(text) => bounded(out, text.as_bytes()),
             Node::Element(nested) => xml(out, nested),
+        };
+        if !fits {
+            return false;
         }
+    }
+    if item.name.len() + 3 >= 8388608 - out.len() {
+        return false;
     }
     out.extend_from_bytes(b"</");
     out.extend_from_bytes(item.name.as_bytes());
     out.push(62);
+    true
 }
 
 #[total]
@@ -70,8 +98,7 @@ pub fn line(out: &mut Vec<u8>, root: &Element, partial: bool) -> bool
     if partial {
         out.extend_from_bytes(b"<!-- partial -->");
     }
-    xml(out, root);
-    if out.len() >= 8388608 {
+    if !xml(out, root) {
         out.clear();
         return false;
     }

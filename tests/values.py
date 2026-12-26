@@ -99,6 +99,15 @@ def limits():
     escaped = log(2, b'\r'*24000, ref()*80)
     assert one(escaped, 'output limit') == []
     assert one(escaped, 'output limit', xml=True) == []
+    # 64 escaped fields of 131071 bytes, 48 literal bytes and
+    # 16 bytes of markup including LF fill the line exactly.
+    for extra in (48, 49):
+        literal = pack('<BBH', 5, 1, extra) + wide('x' * extra)
+        edge = log(2, b'\r' * 26214 + b'x', ref() * 64 + literal)
+        if extra == 48:
+            assert one(edge, xml=True)[0].text.endswith('x' * extra)
+        else:
+            assert one(edge, 'output limit', xml=True) == []
     body = ref()
     for _ in range(70):
         body = element(pack('<I', fx.NAME), body)

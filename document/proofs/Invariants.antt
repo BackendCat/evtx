@@ -1,7 +1,7 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use ℕ, ◌≤◌
+from Prim.Native.Nat use ℕ, ◌≤◌, ◌<◌
 from Rattle.document.crate.given use attributes-given, xml-given
 from Rattle.document.specs use Bytes, Item, attributes as attrs, opening, xml as emit, forest, count
 from RattleOwnership.References use RefValue, MutValue
@@ -17,7 +17,7 @@ from Rattle.document.specs.Template use seen as contains
 
 abbrev pub attributes {𝓁} : attributes-given {𝓁, _}
 attributes = record {
-  loop-pair = λ now. now.out.old ++ attrs now.pair-iterator ≡ now.args.out.old ++ attrs now.pairs.now;
+  loop-pair = λ now. (length now.out.old < 8388608) × (now.out.old ++ attrs now.pair-iterator ≡ now.args.out.old ++ attrs now.pairs.now);
 }
 
 abbrev pub xml-size : MutValue Bytes → RefValue Item → ℕ
@@ -26,7 +26,10 @@ xml-size _ item = count item.now.2
 abbrev pub xml {𝓁} : xml-given {𝓁, _}
 xml = record {
   loop-child = λ now.
+    (length now.out.old < 8388608) ×
     (count (forest now.child-iterator) ≤ count now.item.now.2) ×
+    (length now.out.old + length (emit (forest now.child-iterator))
+      ≡ length now.args.out.old + length (opening now.item.now.0 now.item.now.1) + length (emit now.item.now.2)) ×
     (now.out.old ++ emit (forest now.child-iterator)
       ≡ now.args.out.old ++ opening now.item.now.0 now.item.now.1 ++ emit now.item.now.2);
 }

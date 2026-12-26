@@ -72,3 +72,23 @@ fn delimiters()
     escape(&mut out, b"&<>\"'\n\t\r", true);
     assert!(out.as_slice() == b"&amp;&lt;&gt;&quot;&apos;&#10;&#9;&#13;");
 }
+
+// Stop on the entity that reaches the line limit. XML entities take
+// at most six bytes. A caller can discard the unfinished prefix.
+pub fn bounded(out: &mut Vec<u8>, bytes: &[u8]) -> bool
+    requires { length out.old < 8388608 }
+    ensures size { length out.new ≤ 8388613 }
+    ensures fits {
+        result ≡ true → (out.new ≡ out.old ++ specs.encoded true bytes.now) ×
+        (length out.new < 8388608)
+    }
+    ensures full { result ≡ false → 8388608 ≤ length (out.old ++ specs.encoded true bytes.now) }
+{
+    for &byte in bytes {
+        xml(out, byte);
+        if out.len() >= 8388608 {
+            return false;
+        }
+    }
+    true
+}
