@@ -282,3 +282,26 @@ fn crc_bulk()
     let data = [0x5au8; 1024];
     assert!(feed(0x12345678, &data) == short_feed(0x12345678, &data));
 }
+
+// Recovery cannot borrow bytes from the checked suffix.
+pub fn torn(bytes: &[u8], start: usize, stop: usize) -> usize
+    ensures bounds {
+        (result ≡ start) ⊎
+        ((start + 28 ≤ result) × (result ≤ stop) × (stop ≤ length bytes.now)
+        × (specs.word bytes.now start ≡ 10794)
+        × (specs.word bytes.now (start + 4) + start ≡ result)
+        × (specs.word bytes.now (result - 4) ≡ 0))
+    }
+{
+    if stop > bytes.len() || start > stop || stop - start < 28 {
+        return start;
+    }
+    let n = word(bytes, start + 4) as usize;
+    if n < 28 || n > stop - start || word(bytes, start) != 0x2a2a {
+        return start;
+    }
+    if word(bytes, start + n - 4) != 0 {
+        return start;
+    }
+    start + n
+}
