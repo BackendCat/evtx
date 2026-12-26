@@ -138,7 +138,7 @@ the CLI checks on file offsets, decoding and output.
 
 ## Limits
 
-- A 4 GB log, made by repeating one block of a Security log, took 10 to 16 seconds on a busy laptop in every mode, and at most 15 MiB of memory.
+- A 4 GB log, made by repeating one block of a Security log, took 10 to 16 seconds and at most 15 MiB of memory on a busy laptop: overview, summary and both kinds of JSON.
 - No live logs, no old `.evt` files, no message texts.
 - An attacker's log can fill your disk: the output can be hundreds of times larger than the log. [Set limits](SECURITY.md).
 - An event of more than 8 MiB is left out and reported.
