@@ -1,0 +1,184 @@
+#![targets("x86_64-linux")]
+#![total]
+
+#[inline]
+fn turn(x: u32) -> u32
+    ensures { result ≡ specs.turn x }
+{
+    if x & 1 == 0 { x >> 1 } else { (x >> 1) ^ 0xedb88320 }
+}
+
+#[inline]
+fn octet(seed: u32, byte: u8) -> u32
+    ensures { result ≡ specs.octet seed byte }
+{
+    let a = seed ^ byte as u32;
+    let b = turn(turn(turn(turn(a))));
+    turn(turn(turn(turn(b))))
+}
+
+pub fn feed(seed: u32, bytes: &[u8]) -> u32
+    ensures { result ≡ specs.feed seed bytes.now }
+{
+    let mut crc = seed;
+    for &byte in bytes {
+        crc = octet(crc, byte);
+    }
+    crc
+}
+
+// Each code has one spelling in the account. A candidate still needs BinXML.
+pub const FILE_HEADER: u8 = 1;
+pub const CHUNK_HEADER: u8 = 2;
+pub const CANDIDATE: u8 = 3;
+pub const ZERO: u8 = 4;
+pub const SHORT_FILE: u8 = 5;
+pub const FILE_MAGIC: u8 = 6;
+pub const FILE_SHAPE: u8 = 7;
+pub const FILE_CRC: u8 = 8;
+pub const SHORT_CHUNK: u8 = 9;
+pub const CHUNK_MAGIC: u8 = 10;
+pub const FREE_OFFSET: u8 = 11;
+pub const CHUNK_SHAPE: u8 = 12;
+pub const CHUNK_CRC: u8 = 13;
+pub const EVENTS_CRC: u8 = 14;
+pub const BAD_SIZE: u8 = 15;
+pub const RECORD_MAGIC: u8 = 16;
+pub const SIZE_COPY: u8 = 17;
+pub const SLACK: u8 = 18;
+pub const SHORT_RECORD: u8 = 19;
+pub const PADDING: u8 = 20;
+
+#[inline]
+fn word(bytes: &[u8], i: usize) -> u32
+    requires { i + 4 ≤ length bytes.now }
+{
+    u32::from_le_bytes([bytes[i], bytes[i+1], bytes[i+2], bytes[i+3]])
+}
+
+fn zero(bytes: &[u8]) -> bool {
+    for &x in bytes {
+        if x != 0 {
+            return false;
+        }
+    }
+    true
+}
+
+pub fn file_header(bytes: &[u8]) -> u8 {
+    if bytes.len() != 4096 {
+        return SHORT_FILE;
+    }
+    if word(bytes, 0) != 0x46666c45 || word(bytes, 4) != 0x00656c69 {
+        return FILE_MAGIC;
+    }
+    if word(bytes, 32) != 128 || bytes[40] != 0 || bytes[41] != 16 {
+        return FILE_SHAPE;
+    }
+    let version = word(bytes, 36);
+    if version != 0x30001 && version != 0x30002 {
+        return FILE_SHAPE;
+    }
+    if bytes[120] & 4 == 0 && !feed(0xffffffff, &bytes[..120]) != word(bytes, 124) {
+        return FILE_CRC;
+    }
+    if !zero(&bytes[128..]) {
+        return PADDING;
+    }
+    FILE_HEADER
+}
+
+fn metadata(bytes: &[u8], end: usize) -> u8
+    requires { (512 ≤ end) × (end ≤ length bytes.now) }
+{
+    if word(bytes, 40) != 128 {
+        return CHUNK_SHAPE;
+    }
+    if bytes[120] & 4 == 0 {
+        let first = feed(0xffffffff, &bytes[..120]);
+        if !feed(first, &bytes[128..512]) != word(bytes, 124) {
+            return CHUNK_CRC;
+        }
+        if !feed(0xffffffff, &bytes[512..end]) != word(bytes, 52) {
+            return EVENTS_CRC;
+        }
+    }
+    if bytes.len() != 65536 {
+        return SHORT_CHUNK;
+    }
+    CHUNK_HEADER
+}
+
+fn frame(bytes: &[u8], at: usize, end: usize) -> (usize, u8)
+    requires { (at < end) × (end ≤ length bytes.now) }
+    ensures { (at < result.0) × (result.0 ≤ end) }
+{
+    if end - at < 28 {
+        return (end, SHORT_RECORD);
+    }
+    let size = word(bytes, at + 4) as usize;
+    if size < 28 || size > end - at {
+        return (end, BAD_SIZE);
+    }
+
+    let next = at + size;
+    if word(bytes, next - 4) as usize != size {
+        return (end, SIZE_COPY);
+    }
+    if word(bytes, at) != 0x2a2a {
+        return (next, RECORD_MAGIC);
+    }
+    (next, CANDIDATE)
+}
+
+fn step(bytes: &[u8], at: usize) -> (usize, u8)
+    requires { at < length bytes.now }
+    ensures { (at < result.0) × (result.0 ≤ length bytes.now) }
+{
+    let n = bytes.len();
+    if n < 512 || n > 65536 {
+        return (n, SHORT_CHUNK);
+    }
+    if at == 0 {
+        if word(bytes, 0) != 0x43666c45 || word(bytes, 4) != 0x006b6e68 {
+            if n == 65536 && zero(bytes) {
+                return (n, ZERO);
+            }
+            return (n, CHUNK_MAGIC);
+        }
+    }
+
+    let free = word(bytes, 48) as usize;
+    if free < 512 || free > 65536 {
+        return (n, FREE_OFFSET);
+    }
+    if at == 0 {
+        if free > n {
+            return (512, SHORT_CHUNK);
+        }
+        return (512, metadata(bytes, free));
+    }
+    if at >= free {
+        if zero(&bytes[at..]) {
+            return (n, ZERO);
+        }
+        return (n, SLACK);
+    }
+    if free > n {
+        return frame(bytes, at, n);
+    }
+    frame(bytes, at, free)
+}
+
+pub fn chunk(bytes: &[u8]) -> Vec<(usize, usize, u8)>
+    ensures { specs.Covers 0 (length bytes.now) result }
+{
+    let mut spans = Vec::new();
+    let mut at = 0;
+    while at < bytes.len() {
+        let (next, label) = step(bytes, at);
+        spans.push((at, next, label));
+        at = next;
+    }
+    spans
+}

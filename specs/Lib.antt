@@ -1,0 +1,47 @@
+from Prim.Native.Nat use bit_and, bit_xor, ℕ, ◌<◌, ◌/◌
+from native.Bool use eqb
+from std.Bool use cond
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use refl, ◌≡◌
+
+abbrev pub Span : Type 0
+Span = ℕ × ℕ × ℕ
+
+-- Labels may change after decoding. They cannot move a boundary.
+abbrev pub Covers : ℕ → ℕ → List Span → Type 0
+Covers a b [] = a ≡ b
+Covers a b (s ∷ rest) = (a ≡ s.0) × (s.0 < s.1) × Covers s.1 b rest
+
+pub extend : (a b c label : ℕ) (xs : List Span) → Covers a b xs → b < c
+           → Covers a c (xs ++ [ (b, c, label) ])
+extend a b c label [] same lt = (same, lt, refl)
+extend a b c label (s ∷ xs) cover lt =
+  (cover.0, cover.1, extend s.1 b c label xs cover.2 lt)
+
+pub join : (a b c : ℕ) (xs ys : List Span) → Covers a b xs → Covers b c ys
+         → Covers a c (xs ++ ys)
+join a b c [] ys same right = rw same right
+join a b c (x ∷ xs) ys left right =
+  (left.0, left.1, join x.1 b c xs ys left.2 right)
+
+-- Reflected CRC-32, polynomial 0xedb88320 (RFC 1952).
+abbrev pub turn : ℕ → ℕ
+turn x = cond (eqb (bit_and x 1) 0) (x / 2) (bit_xor (x / 2) 3988292384)
+
+unfoldable pub octet : ℕ → ℕ → ℕ
+octet seed byte =
+  let a = bit_xor seed byte in
+  let b = turn (turn (turn (turn a))) in
+  turn (turn (turn (turn b)))
+
+unfoldable pub feed : ℕ → List ℕ → ℕ
+feed seed [] = seed
+feed seed (x ∷ rest) = feed (octet seed x) rest
+
+pub feed_empty : (s : ℕ) → feed s [] ≡ s
+unfolding feed
+feed_empty s = refl
+
+pub feed_next : (s x : ℕ) (xs : List ℕ) → feed s (x ∷ xs) ≡ feed (octet s x) xs
+unfolding feed
+feed_next s x xs = refl

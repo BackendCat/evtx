@@ -1,0 +1,19 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.evtx.crate.given use feed-given, chunk-given
+from Rattle.evtx.specs use feed as checksum, Covers
+from std.Path use ◌≡◌
+from Prim.Native.Nat use ◌≤◌, ◌-◌
+from native.List use length
+
+abbrev pub feed {𝓁} : feed-given {𝓁, _}
+feed = record {
+  loop-byte = λ now. checksum now.crc now.byte-iterator ≡ checksum now.seed now.bytes.now;
+}
+
+abbrev pub chunk {𝓁} : chunk-given {𝓁, _}
+chunk = record {
+  loop-at = λ now. (now.at ≤ length now.bytes.now) × Covers 0 now.at now.spans;
+  loop-at-measure = λ now. length now.bytes - now.at;
+}
