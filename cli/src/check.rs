@@ -130,6 +130,13 @@ impl Sequence {
         if free < 512 || free > b.len() {
             return Ok(());
         }
+        // The primary framing fault has its own span. A corrupt header
+        // must not hide a second failure in the record data.
+        if spans[0].2 == framing::CHUNK_CRC
+            && !framing::feed(0xffffffff, &b[512..free]) != word(b, 52)
+        {
+            a.note(file, base + 52, "record data CRC", true)?;
+        }
         if let Err((at, message)) = tables(b, free) {
             a.note(file, base + at as u64, message, true)?;
         }
@@ -169,7 +176,7 @@ impl Sequence {
         let mut last_start = 0;
         let mut last_seen = None;
         let mut mismatch = false;
-        for &(start, _, label) in spans {
+        for &(start, end, label) in spans {
             if start < 512 || start >= free {
                 continue;
             }
@@ -188,6 +195,14 @@ impl Sequence {
                 next = id.checked_add(1);
                 last_seen = Some(id);
             } else {
+                if end < free && matches!(label, framing::BAD_SIZE | framing::SIZE_COPY) {
+                    a.note(
+                        file,
+                        base + end as u64,
+                        "framing resumed from live suffix",
+                        false,
+                    )?;
+                }
                 next = None;
                 last_seen = None;
             }

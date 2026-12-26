@@ -78,6 +78,10 @@ def cases():
     assert len(one(LOG[:4096 + LAST], 'short chunk')) == 1
     assert len(one(LOG + b'junk', 'short chunk')) == 2
     assert len(one(change(512+4, bytes(4)), 'record size')) == 1
+    damaged = LOG.copy()
+    damaged[4096+52] ^= 1
+    one(damaged, 'chunk header CRC')
+    one(damaged, 'record data CRC')
     assert len(one(change(LAST-4, bytes(4)), 'size copy')) == 1
     assert len(one(change(LAST+34, pack('<I', LAST+28)), 'template cycle')) == 1
     assert len(one(change(LAST+34, b'\xff'*4), 'template offset')) == 1
