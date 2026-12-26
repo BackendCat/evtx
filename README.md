@@ -71,9 +71,9 @@ Event 4616 says that the clock was changed. `pre-Security.evtx`, copied before, 
 
 ## Are events missing?
 
-`evtx --summary Logs` gives one row for each file: jumps in the record numbers, steps of the clock, clear notices, and
-the first and last number and time. Read [what healthy and edited logs show](docs/triage.md) before you draw a
-conclusion. In 200 of 546 healthy logs the clock goes back at least once. An edit done well leaves nothing to see.
+`evtx --summary Logs` lists gaps, clock changes, clear notices and the first and last numbers and times per file.
+[Read the examples](docs/triage.md). In 200 of 546 healthy logs the clock goes back at least once.
+A careful edit can leave no trace.
 
 ## Install
 
