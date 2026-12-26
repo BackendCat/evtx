@@ -2,6 +2,7 @@ from Prim.Native.Nat use bit_and, bit_xor, ℕ, suc, zero, ◌*◌, ◌+◌, ◌
 from native.Bits use bit_not, bit_and-two-pow-sub-one, bit_xor_step, bit_xor-div-two-pow, bit_xor_assoc, mul-two-pow-bit_xor, zero-bit_xor
 from native.List use length, get_elem?, get_or, drop, take, get_elem?-eq-get_or
 from std.Option use some
+from native.Nat use le_refl, add-zero, add-lt-add_of_le_of_lt
 from native.Bool use eqb
 from std.Bool use Bool, cond, false, true
 from std.List use List, [], ◌++◌, ◌∷◌
@@ -26,6 +27,25 @@ pub join : (a b c : ℕ) (xs ys : List Span) → Covers a b xs → Covers b c ys
 join a b c [] ys same right = rw same right
 join a b c (x ∷ xs) ys left right =
   (left.0, left.1, join x.1 b c xs ys left.2 right)
+
+pub physical : ℕ → List Span → List Span
+physical base [] = []
+physical base (s ∷ xs) = (base + s.0, base + s.1, s.2) ∷ physical base xs
+
+pub translate : (base a b : ℕ) (xs : List Span) → Covers a b xs
+              → Covers (base + a) (base + b) (physical base xs)
+unfolding physical
+translate base a b [] same = rw same refl
+translate base a b (s ∷ xs) cover =
+  (rw cover.0 refl, add-lt-add_of_le_of_lt (le_refl base) cover.1,
+   translate base s.1 b xs cover.2)
+
+pub append_block : (base size : ℕ) (prior local : List Span)
+                 → Covers 0 base prior → Covers 0 size local
+                 → Covers 0 (base + size) (prior ++ physical base local)
+append_block base size prior local past block =
+  join 0 (base + 0) (base + size) prior (physical base local)
+    (rw (add-zero base) past) (translate base 0 size local block)
 
 -- Reflected CRC-32, polynomial 0xedb88320 (RFC 1952).
 abbrev pub turn : ℕ → ℕ
