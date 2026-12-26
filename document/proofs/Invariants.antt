@@ -8,6 +8,11 @@ from RattleOwnership.References use RefValue, MutValue
 from std.List use ◌++◌
 from std.Path use ◌≡◌
 
+from Prim.Native.Nat use ◌+◌, ◌*◌
+from Rattle.document.crate.given use bind-given
+from Rattle.document.specs.Binding use bind as table, walk
+from native.List use length
+
 abbrev pub attributes {𝓁} : attributes-given {𝓁, _}
 attributes = record {
   loop-pair = λ now. now.out.old ++ attrs now.pair-iterator ≡ now.args.out.old ++ attrs now.pairs.now;
@@ -22,4 +27,14 @@ xml = record {
     (count (forest now.child-iterator) ≤ count now.item.now.2) ×
     (now.out.old ++ emit (forest now.child-iterator)
       ≡ now.args.out.old ++ opening now.item.now.0 now.item.now.1 ++ emit now.item.now.2);
+}
+
+abbrev pub bind {𝓁} : bind-given {𝓁, _}
+bind = record {
+  loop-left = λ now.
+    (now.i ≡ now.args.start + 4 + length now.fields * 4) ×
+    (now.i + now.left * 4 ≤ now.pos) × (now.pos ≤ now.stop) ×
+    (now.stop ≤ length now.bytes.now) × (length now.bytes.now ≤ 65536) ×
+    (walk now.bytes.now now.stop now.i now.pos now.left now.fields ≡ table now.bytes.now now.args.start now.stop);
+  loop-left-measure = λ now. now.left;
 }

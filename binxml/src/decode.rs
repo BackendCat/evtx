@@ -2,7 +2,7 @@ use crate::cursor::Cursor;
 use crate::template::{Repetition, Slot, slots};
 use crate::{Element, Node, Read, value};
 
-// Only names are memoized. A hit is valid for one immutable chunk.
+// A cached name is valid for one immutable chunk.
 // Recheck the caller's window and charge the same budget on every use.
 pub struct Chunk<'a> {
     bytes: &'a [u8],
@@ -49,18 +49,16 @@ struct Decoder<'a> {
 
 impl Decoder<'_> {
     fn charge(&mut self, at: usize, size: usize) -> Read<()> {
-        if self.tokens == 0 || size > self.work {
+        if !document::charge(&mut self.tokens, &mut self.work, size) {
             return Err((at, "expansion budget"));
         }
-        self.tokens -= 1;
-        self.work -= size;
         Ok(())
     }
 
     fn fragment(
         &mut self,
         mut c: Cursor<'_>,
-        values: Option<&[Slot<'_>]>,
+        values: Option<&[document::Field]>,
         out: &mut Vec<Node>,
         depth: usize,
     ) -> Read<()> {
@@ -93,7 +91,7 @@ impl Decoder<'_> {
     fn content(
         &mut self,
         c: &mut Cursor<'_>,
-        values: Option<&[Slot<'_>]>,
+        values: Option<&[document::Field]>,
         out: &mut Vec<Node>,
         depth: usize,
         repeat: &mut Repetition,
@@ -179,7 +177,7 @@ impl Decoder<'_> {
         &mut self,
         c: &mut Cursor<'_>,
         has_attributes: bool,
-        values: Option<&[Slot<'_>]>,
+        values: Option<&[document::Field]>,
         depth: usize,
         repeat: &mut Repetition,
     ) -> Read<Option<Element>> {
@@ -206,7 +204,7 @@ impl Decoder<'_> {
                     let token = c.byte()?;
                     if token == 13 || token == 14 {
                         let field = substitution(c, values, repeat)?;
-                        if token == 14 && field.kind == 0 {
+                        if document::omit(token, field.kind) {
                             present = false;
                         } else {
                             text.push_str(&self.text(field)?);
@@ -243,13 +241,10 @@ impl Decoder<'_> {
         if c.pos != expected {
             return Err((c.pos, "element size"));
         }
-        if dep != 65535 {
-            let slot = values
-                .and_then(|list| list.get(dep as usize))
-                .ok_or((dependency, "dependency index"))?;
-            if slot.kind == 0 {
-                return Ok(None);
-            }
+        let include = document::include(values.unwrap_or(&[]), dep)
+            .ok_or((dependency, "dependency index"))?;
+        if !include {
+            return Ok(None);
         }
         Ok(Some(Element {
             name,
@@ -348,14 +343,14 @@ impl Decoder<'_> {
 }
 
 fn substitution<'a>(
-    c: &mut Cursor<'_>,
-    values: Option<&[Slot<'a>]>,
+    c: &mut Cursor<'a>,
+    values: Option<&[document::Field]>,
     repeat: &mut Repetition,
 ) -> Read<Slot<'a>> {
-    let i = c.short()? as usize;
-    let _hint = c.byte()?;
-    let slot = values
-        .and_then(|list| list.get(i))
-        .ok_or((c.pos - 3, "substitution index"))?;
-    repeat.item(*slot)
+    let at = c.pos;
+    let token = c.take(3)?;
+    let (kind, start, end) = document::substitute(values.unwrap_or(&[]), token[0], token[1])
+        .ok_or((at, "substitution index"))?;
+    let bytes = Cursor::new(c.chunk, start, end)?;
+    repeat.item(Slot { kind, bytes })
 }

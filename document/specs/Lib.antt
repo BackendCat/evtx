@@ -1,3 +1,6 @@
+pub mod Binding
+pub from Rattle.document.specs.Binding use bind, short, word, Field, substitute, include, omit
+
 from Prim.Native.Nat use ℕ, ◌+◌
 from Rattle.quoting.specs use encoded
 from std.Bool use true

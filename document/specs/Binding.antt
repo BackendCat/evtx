@@ -1,0 +1,59 @@
+from Prim.Native.Nat use ℕ, suc, zero, ◌+◌, ◌*◌, ◌-◌, ◌<◌
+from RattleGenerated.Prelude use Err, Ok, Result
+from native.List use get_or, length, get_elem?, get_elem?-eq-get_or
+from native.Bool use eqb, ltb
+from std.Bool use cond, Bool, false, true, not, ◌&&◌
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use some, none, Option
+from std.Path use ◌≡◌
+
+-- MS-EVEN6 2.2.12 TemplateInstanceData. EVTX offsets are chunk relative.
+abbrev pub Field : Type 0
+Field = ℕ × ℕ × ℕ
+
+abbrev pub Table : Type 0
+Table = Result (List Field × ℕ) (ℕ × ℕ)
+
+abbrev pub short : List ℕ → ℕ → ℕ
+short b i = get_or b i 0 + 256 * get_or b (i + 1) 0
+
+abbrev pub word : List ℕ → ℕ → ℕ
+word b i = get_or b i 0 + 256 * (get_or b (i + 1) 0 +
+  256 * (get_or b (i + 2) 0 + 256 * get_or b (i + 3) 0))
+
+pub byte_at : (xs : List ℕ) (i : ℕ) → i < length xs → get_elem? xs i ≡ some (get_or xs i 0)
+byte_at xs i bound = get_elem?-eq-get_or xs 0 bound
+
+-- Each descriptor advances the payload by its size, including NULL.
+abbrev pub walk : List ℕ → ℕ → ℕ → ℕ → ℕ → List Field → Table
+walk b stop i pos zero fields = Ok (fields, pos)
+walk b stop i pos (suc left) fields =
+  let end = pos + short b i in
+  cond (eqb (get_or b (i + 3) 0) 0)
+    (cond (ltb stop end) (Err (pos, 1))
+      (walk b stop (i + 4) end left (fields ++ [ (get_or b (i + 2) 0, pos, end) ])))
+    (Err (i + 3, 3))
+
+abbrev pub bind : List ℕ → ℕ → ℕ → Table
+bind b start stop =
+  let n = word b start in
+  let payload = start + 4 + n * 4 in
+  cond (ltb 65536 (length b)) (Err (start, 1))
+  (cond (ltb (length b) stop) (Err (start, 1))
+  (cond (ltb stop (start + 4)) (Err (start, 1))
+  (cond (ltb stop payload) (Err (start, 2))
+    (walk b stop (start + 4) payload n []))))
+
+-- MS-EVEN6 2.2.12.3. The instance descriptor supplies the actual type.
+abbrev pub substitute : List Field → ℕ → ℕ → Option Field
+substitute fields low high = get_elem? fields (low + 256 * high)
+
+abbrev pub present : Option Field → Option Bool
+present none = none
+present (some field) = some (not (eqb field.0 0))
+
+abbrev pub include : List Field → ℕ → Option Bool
+include fields dep = cond (eqb dep 65535) (some true) (present (get_elem? fields dep))
+
+abbrev pub omit : ℕ → ℕ → Bool
+omit token kind = eqb token 14 && eqb kind 0

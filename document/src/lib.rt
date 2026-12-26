@@ -75,3 +75,109 @@ pub fn line(out: &mut Vec<u8>, root: &Element) -> bool
     out.push(10);
     true
 }
+
+pub type Field = (u8, usize, usize);
+
+#[total]
+fn short(bytes: &[u8], i: usize) -> u16
+    requires { i + 2 ≤ length bytes.now }
+    ensures { result ≡ specs.short bytes.now i }
+{
+    u16::from_le_bytes([bytes[i], bytes[i + 1]])
+}
+
+#[total]
+fn word(bytes: &[u8], i: usize) -> u32
+    requires { i + 4 ≤ length bytes.now }
+    ensures { result ≡ specs.word bytes.now i }
+{
+    u32::from_le_bytes([bytes[i], bytes[i + 1], bytes[i + 2], bytes[i + 3]])
+}
+
+#[total]
+pub fn bind(bytes: &[u8], start: usize, stop: usize) -> Result<(Vec<Field>, usize), (usize, u8)>
+    ensures { result ≡ specs.bind bytes.now start stop }
+    ensures bounded {
+        (xs : List specs.Field) (end : ℕ) → result ≡ Ok (xs, end) →
+        (length xs * 4 + start + 4 ≤ end) × (end ≤ stop) × (stop ≤ length bytes.now)
+    }
+{
+    if bytes.len() > 65536 || stop > bytes.len() || start > stop || stop - start < 4 {
+        return Err((start, 1));
+    }
+    let mut left = word(bytes, start) as usize;
+    let mut i = start + 4;
+    let mut pos = i + left * 4;
+    if pos > stop {
+        return Err((start, 2));
+    }
+
+    let mut fields = Vec::with_capacity(left);
+    while left > 0 {
+        let end = pos + short(bytes, i) as usize;
+        if bytes[i + 3] != 0 {
+            return Err((i + 3, 3));
+        }
+        if end > stop {
+            return Err((pos, 1));
+        }
+        fields.push((bytes[i + 2], pos, end));
+        pos = end;
+        i += 4;
+        left -= 1;
+    }
+    Ok((fields, pos))
+}
+
+#[total]
+#[inline]
+pub fn substitute(fields: &[Field], low: u8, high: u8) -> Option<Field>
+    ensures { result ≡ specs.substitute fields.now low high }
+{
+    let i = low as usize + 256 * high as usize;
+    if i >= fields.len() {
+        return None;
+    }
+    Some(fields[i])
+}
+
+#[total]
+#[inline]
+pub fn include(fields: &[Field], dep: u16) -> Option<bool>
+    ensures { result ≡ specs.include fields.now dep }
+{
+    if dep == 65535 {
+        return Some(true);
+    }
+    let i = dep as usize;
+    if i >= fields.len() {
+        return None;
+    }
+    Some(fields[i].0 != 0)
+}
+
+#[total]
+#[inline]
+pub fn omit(token: u8, kind: u8) -> bool
+    ensures { result ≡ specs.omit token kind }
+{
+    token == 14 && kind == 0
+}
+
+#[total]
+#[inline]
+pub fn charge(tokens: &mut usize, work: &mut usize, size: usize) -> bool
+    ensures spent {
+        result ≡ true → (tokens.new + 1 ≡ tokens.old) × (work.new + size ≡ work.old)
+    }
+    ensures refused {
+        result ≡ false → ((tokens.old ≡ 0) ⊎ (work.old < size)) × (tokens.new ≡ tokens.old) × (work.new ≡ work.old)
+    }
+{
+    if *tokens == 0 || size > *work {
+        return false;
+    }
+    *tokens -= 1;
+    *work -= size;
+    true
+}

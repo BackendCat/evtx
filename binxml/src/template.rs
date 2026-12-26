@@ -7,43 +7,34 @@ pub struct Slot<'a> {
     pub bytes: Cursor<'a>,
 }
 
-pub fn slots<'a>(stream: &mut Cursor<'a>) -> Read<Vec<Slot<'a>>> {
-    let count = stream.word()? as usize;
-    if count > stream.left() / 4 {
-        return Err((stream.pos - 4, "substitution count"));
-    }
-    let mut table = *stream;
-    stream.take(count * 4)?;
-    let mut values = Vec::with_capacity(count);
-    for _ in 0..count {
-        let size = table.short()? as usize;
-        let kind = table.byte()?;
-        if kind == 142 {
-            return Err((table.pos - 1, "binary array without item lengths"));
+pub fn slots(stream: &mut Cursor<'_>) -> Read<Vec<document::Field>> {
+    let (mut fields, end) = document::bind(stream.chunk, stream.pos, stream.end)
+        .map_err(|(at, code)| (at, match code {
+            2 => "substitution count",
+            3 => "reserved descriptor byte",
+            _ => "truncated field",
+        }))?;
+
+    for (i, (kind, start, stop)) in fields.iter_mut().enumerate() {
+        let at = stream.pos + 6 + 4 * i;
+        if *kind == 142 {
+            return Err((at, "binary array without item lengths"));
         }
-        if !matches!(kind, 0..=21 | 32 | 33 | 35 | 129..=141 | 143..=149 | 160 | 163) {
-            return Err((table.pos - 1, "unknown substitution type"));
+        if !matches!(*kind, 0..=21 | 32 | 33 | 35 | 129..=141 | 143..=149 | 160 | 163) {
+            return Err((at, "unknown substitution type"));
         }
-        if table.byte()? != 0 {
-            return Err((table.pos - 1, "reserved descriptor byte"));
-        }
-        let mut bytes = *stream;
-        stream.take(size)?;
-        bytes.end = stream.pos;
-        // Apply the irregular Boolean rule to an entire array. Mixing
-        // integers and truth values would lose the type of a bit mask.
-        let mut kind = kind;
-        if kind == 141 {
-            let mut scan = bytes;
+        // Preserve bit masks in every item of an irregular Boolean array.
+        if *kind == 141 {
+            let mut scan = Cursor::new(stream.chunk, *start, *stop)?;
             while scan.left() > 0 {
                 if scan.word()? > 1 {
-                    kind = 135;
+                    *kind = 135;
                 }
             }
         }
-        values.push(Slot { kind, bytes });
     }
-    Ok(values)
+    stream.pos = end;
+    Ok(fields)
 }
 
 // Each array repeats its containing element. Resume at the next item of
