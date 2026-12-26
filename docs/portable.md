@@ -33,7 +33,7 @@ curl -fLO "$url/$file" &&
     --source-ref refs/tags/v1.0.0 \
     --signer-workflow BackendCat/evtx/.github/workflows/unproved.yml &&
   tar -xzf "$file" &&
-  cd "$name" &&
+  cd "./$name" &&
   ./evtx --version
 ```
 
