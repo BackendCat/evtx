@@ -40,7 +40,7 @@ rewrite that preserves file size, or establish that no event was removed.
 The native Rattle targets //:framing, //quoting and //document have
 AnTT contracts. They cover frame checks, spans, CRC recurrence, escaping,
 template lookup, descriptor ranges, substitution selection, dependency
-decisions and ordered XML output from a tree. See the [BinXML rules and
+decisions and ordered XML and JSON tree output. See the [BinXML rules and
 limits](docs/binxml.md) for the expansion model and proof boundary.
 The full path from record bytes to events has no end-to-end proof.
 The //cli:evtx command uses //binxml. Tests cover token dispatch, value

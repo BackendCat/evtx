@@ -19,7 +19,7 @@ A cursor can point just past its last available byte on truncation.
 | TemplateInstance, 0C | Read 01, a 32-bit ID and a 32-bit definition offset p. Reject calls to active definitions. Inline if p equals the cursor after this pointer. Otherwise require an earlier definition ending before or at this token. | [Template](../document/specs/Template.antt), resolve |
 | TemplateDefinition | At p read a link, a 16-byte GUID whose low word of 32 bits matches the ID, then a 32-bit size d. Read [p+24,p+24+d). Require d positive. Resume after the inline definition or at the saved cursor. | definition |
 | TemplateInstanceData | At a read count k then k descriptors (size16, type8, zero8). Set x[0] = a+4+4k and x[i+1] = x[i]+size[i]. Slot i owns [x[i],x[i+1]), including when NULL. Resume at x[k]. | [Binding](../document/specs/Binding.antt), bind, Payload, partition |
-| Substitution, 0D or 0E | Read a 16-bit index and declared type. Look up that index in this instance. The actual descriptor type controls rendering. A missing index is an error. A NULL adds no text. BinXmlValue (33 decimal) recursively splices a fragment with fresh bindings. | reference, substitute, xml_splice |
+| Substitution, 0D or 0E | Read a 16-bit index and declared type. Look up that index in this instance. The actual descriptor type controls rendering. A missing index is an error. A NULL adds no text. BinXmlValue (33 decimal) recursively splices a fragment with fresh bindings. | reference, substitute, inside, xml_splice |
 | Element, 01 or 41 | Read the dependency WORD inside a template, then byte length and name pointer. FFFF means unconditional. Omit if the dependency slot is NULL. Reject a missing dependency. Check sizes even for suppressed branches. End at 03 or read 02, children, 04. | include, finish and resolved branch model |
 | Attributes, 06 or 46 | For 41, read a sized attribute list before the close token. Concatenate parts while bit 40 hex signals continuation. An optional NULL omits the attribute. Retain a present empty string, so missing and empty remain distinguishable. This departs from the recommendation in 2.2.12.2. | omit and ordered attributes |
 | Values | Read sized scalars or fixed widths. Read CDATA as text, a character reference as one UTF-16 unit and one of the five predefined entities by name. Reject processing instructions. | Formatter and token dispatch are outside the proofs. |
@@ -64,6 +64,15 @@ reports the record offset and output limit. Execution can stop in
 mid-entity expansion once the limit is reached. A complete entity takes
 at most six bytes. The checked bound on unfinished XML at helper
 returns is 8388613 bytes. This counts length, excluding spare capacity.
+
+In the default JSON mode the caller supplies the metadata prefix
+through the opening of the tree field. The checked json_line appends
+the ordered tree, closing brace and LF. A node has name, attributes
+and children, in that order. Attribute pairs and children retain the
+encounter order. The function succeeds exactly when the complete line
+fits in 8388608 bytes. Failure clears the buffer. While writing the
+tree the checked helper can return up to 8388622 bytes. See the
+[JSON format](json.md) for the envelope and the flat projection.
 
 Structural failures are refusals. A valid document with an anomalous
 outer tail, a repairable scalar or a missing repeated record length can
@@ -115,6 +124,7 @@ text. It models included content. The byte reader also checks suppressed
 content. The native proofs cover instance windows, binding, selection,
 dependency and omission decisions, appending or suppressing each
 completed element, single Event root recognition, charging, ordered XML
-and its size gate. They do not compose into a theorem about the full parser. Token
-dispatch, array iteration, Unicode and scalar conversion, recovery,
-JSON, scheduling and I/O rely on code review and tests.
+and JSON tree output and their size gates. They do not compose into
+a theorem about the full parser. Token dispatch, array iteration,
+Unicode and scalar conversion, recovery,
+JSON metadata, Sigma, scheduling and I/O rely on code review and tests.
