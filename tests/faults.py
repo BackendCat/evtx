@@ -37,6 +37,15 @@ FAULTS = [
      '//quoting', '`json`'),
     ('a template may call itself', DOC,
      'if seen(active, p)', 'if false', '//document', '`resolve`'),
+    ('a control is left raw in XML', 'quoting/src/lib.rt',
+     '    } else if b < 32 {\n        out.extend_from_bytes(&[91', '    } else if b < 31 {\n        out.extend_from_bytes(&[91',
+     '//quoting', '`xml`'),
+    ('a control suppresses the Sigma event', 'cli/src/batch.rs',
+     '    if xml {', '    if xml || matches!(mode, Format::Sigma) {', CLI, 'screen.py'),
+    ('the terminal filter grows a line past its limit', 'cli/src/batch.rs',
+     'line.len() > render::LIMIT', 'false', CLI, 'values.py'),
+    ('an output failure looks like success', 'cli/src/main.rs',
+     'Ok(if dump.account.failed {', 'Ok(if false {', CLI, 'io_errors.py'),
     ('hidden bytes behind an event are not told', 'binxml/src/decode.rs',
      '                        self.fault.get_or_insert(fault);\n', '', CLI, 'screen.py'),
     ('a repaired value hides a fault', 'cli/src/batch.rs',
@@ -68,6 +77,10 @@ def build(label):
 
 def main(samples, *names):
     changed = subprocess.run(['git', 'status', '--porcelain'], cwd=ROOT, capture_output=True, text=True)
+    changed.check_returncode()
+    unknown = set(names) - {entry[0] for entry in FAULTS}
+    if unknown:
+        sys.exit(f'unknown faults: {sorted(unknown)}')
     if changed.stdout:
         sys.exit('this checkout has changes. The faults go into its files, so take a clean one')
     missed = 0

@@ -6,6 +6,7 @@ import resource
 from struct import pack, pack_into
 import subprocess
 import time
+from tempfile import TemporaryFile
 
 from damage import PROGRAM
 import fixture as fx
@@ -50,13 +51,16 @@ def small_output():
     with open('bomb.evtx', 'wb') as output:
         output.write(data)
     start = time.monotonic()
-    child = subprocess.run([PROGRAM, '--jsonl', '--account-json', 'bomb.evtx'],
-                           capture_output=True, timeout=60)
-    took = time.monotonic() - start
-    # Before there was a limit for a chunk, this gave 1.1 GB.
-    assert len(child.stdout) < 100 * len(data) and child.returncode == 1
-    assert child.stderr.count(b'expansion budget of the chunk') > 1000
-    print(len(data), 'bytes in,', len(child.stdout), 'out,', round(took, 2), 's')
+    # A regression here used to fill 1.1 GB. Count it without keeping it.
+    with TemporaryFile() as account, subprocess.Popen(
+        [PROGRAM, '--jsonl', '--account-json', 'bomb.evtx'], stdout=subprocess.PIPE, stderr=account
+    ) as child:
+        size = sum(map(len, child.stdout))
+        status = child.wait(timeout=60)
+        account.seek(0)
+        assert size < 100 * len(data) and status == 1
+        assert account.read().count(b'expansion budget of the chunk') > 1000
+    print(len(data), 'bytes in,', size, 'out,', round(time.monotonic() - start, 2), 's')
 
 
 def four_gigabytes():
