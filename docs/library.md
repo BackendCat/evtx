@@ -9,7 +9,7 @@ See [the limits of the checks](guarantees.md).
 
 ## Build the example
 
-Use a fresh folder on x86-64 Linux. Copy `.bazelrc` and `.bazelversion` from this release.
+On x86-64-v3 Linux copy `.bazelrc` and `.bazelversion` from v1.0.0 into an empty folder.
 Install the [pinned Rattle compiler](../CONTRIBUTING.md) under `.cache/upstream`.
 Create these three files.
 

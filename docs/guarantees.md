@@ -98,7 +98,7 @@ bound the time or memory of the program.
   counts only emitted records. Its status and the process status are 1
   unless an I/O error takes precedence. This includes requested slack
   events. Use `--jsonl` to avoid the flat limits. See `key_edge` and
-  `separate_keys` in [the tests](../tests/hostile.py).
+  `separate_keys` in [the source tests](https://github.com/BackendCat/evtx/blob/v1.0.0/tests/hostile.py).
 - Up to eight workers stage at most 512 KiB per chunk, with at most
   24 chunks in flight. A larger batch is decoded again in order.
 
