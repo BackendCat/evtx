@@ -102,6 +102,18 @@ FAULTS = [
      'if b < a {', 'if b > a {', CLI, 'triage.py'),
     ('a clear on another channel is missed', 'cli/src/batch.rs',
      '(Some("System"), Some("104")) => 104', '(Some("System"), Some("104")) => 0', CLI, 'triage.py'),
+    ('old bytes that nobody can read are called damage', 'cli/src/account.rs',
+     'let lost = if torn { Level::Info } else', 'let lost = if false { Level::Info } else', CLI, 'triage.py'),
+    ('an old record inside an old one is called hidden', 'cli/src/batch.rs',
+     'if source == Some("slack") { OLD } else { HIDDEN }', 'HIDDEN', CLI, 'triage.py'),
+    ('the last clock step is told as the largest', 'cli/src/summary.rs',
+     'step > *most', 'true', CLI, 'triage.py'),
+    ('the first number is that of the header, which an export makes new', 'cli/src/summary.rs',
+     'point.original.or(point.id)', 'point.id', CLI, 'edits.py'),
+    ('every second start of a record in slack is skipped', FRAME,
+     '        if end == pos {\n            pos += 1;', '        if end == pos {\n            pos += 2;', PROOF, '`slack`'),
+    ('a recovered record needs no signature', FRAME,
+     '    if word(bytes, start) != 0x2a2a {\n        return start;', '    if false {\n        return start;', PROOF, '`recovery`'),
 ]
 
 
@@ -144,6 +156,8 @@ def main(samples, *names):
             arguments = [program]
             if expected in ('order.py', 'windows.py'):
                 arguments.append(samples)
+            elif expected == 'edits.py':
+                arguments.append(f'{samples}/security.evtx')
             elif expected == 'removed.py':
                 arguments += [f'{samples}/Security_short_selected.evtx', '4', 'hidden.evtx']
             with tempfile.TemporaryDirectory() as work:

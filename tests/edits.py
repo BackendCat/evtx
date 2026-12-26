@@ -114,8 +114,9 @@ for change, gone in ((lambda log: cut(log[1], 3), 3), (lambda log: log.pop(2), l
     assert differs(change, 'all') == {'last_id': total - gone}
 start = len(records(blocks()[0]))
 assert differs(lambda log: log.pop(0)) == {'first_id': start + 1}
+assert differs(lambda log: log.pop(0), 'headers') == {'first_id': start + 1}
 assert differs(lambda log: log.pop(0), 'all') == {'last_id': total - start}
 end = len(records(blocks()[-1]))
 assert differs(lambda log: cut(log[-1], 3)) == {'last_id': total - 3}
 assert differs(lambda log: log.pop()) == {'last_id': total - end}
-print(f'12 edits of a log with {total} events, {start} of them in the first block and {end} in the last')
+print(f'13 edits of a log with {total} events, {start} of them in the first block and {end} in the last')

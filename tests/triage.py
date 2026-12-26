@@ -121,11 +121,11 @@ assert (row['back_max'], row['back_at']) == ('0.0000001', '1970-01-01 00:00:00.0
 assert (row['first_id'], row['last_id']) == ('1', '4')
 # Of two steps the larger one is told, also over a leap day.
 block = fx.chunk(3)
-for at, when in ((512, '2024-03-01'), (LAST, '2024-02-28')):
+for at, when in ((512, '2024-02-28'), (LAST, '2024-02-27')):
     ticks = (date.fromisoformat(when) - date(1601, 1, 1)).days * 864000000000
     pack_into('<Q', block, at+16, ticks)
 first = fx.chunk()
-pack_into('<Q', first, LAST+16, 116444735999999999)
+pack_into('<Q', first, LAST+16, (date(2024, 3, 1) - date(1601, 1, 1)).days * 864000000000)
 row = summary(fx.header(2) + fx.checksums(first) + fx.checksums(block))
 assert (row['back'], row['back_max'], row['back_at']) == ('2', '172800.0000000', '2024-03-01 00:00:00.0000000')
 header = fx.header(3)
