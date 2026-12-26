@@ -87,7 +87,7 @@ impl Flat<'_> {
         let start = self.out.len();
         string(self.out, name);
         // Include the extra bytes that the final terminal filter will add.
-        if !name.is_ascii() || name.as_bytes().contains(&0x7f) {
+        if name.bytes().any(|b| b >= 0x7f) {
             let mut key = self.out.split_off(start);
             crate::render::quiet(&mut key, false);
             self.out.extend_from_slice(&key);

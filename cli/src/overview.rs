@@ -54,19 +54,19 @@ impl Log {
         } else if event.summarize {
             self.summary.add(event);
         }
-        let Some(time) = event.time.clone() else {
+        let Some(time) = &event.time else {
             self.untimed += 1;
             return;
         };
         match &mut self.span {
             Some((a, b)) => {
-                if time < *a {
-                    *a = time;
-                } else if time > *b {
-                    *b = time;
+                if time < a {
+                    a.clone_from(time);
+                } else if time > b {
+                    b.clone_from(time);
                 }
             }
-            None => self.span = Some((time.clone(), time)),
+            None => self.span = Some((time.clone(), time.clone())),
         }
     }
 

@@ -30,6 +30,7 @@ pub struct Account {
     pub logs: Vec<Log>,
     out: BufWriter<Stderr>,
     buf: Vec<u8>,
+    quoted_file: Vec<u8>,
     // Where the next span of the current file has to begin.
     reached: u64,
 }
@@ -43,6 +44,7 @@ impl Account {
             logs: Vec::new(),
             out: BufWriter::new(io::stderr()),
             buf: Vec::new(),
+            quoted_file: Vec::new(),
             reached: 0,
         }
     }
@@ -59,6 +61,10 @@ impl Account {
     pub fn begin(&mut self, file: &str) {
         self.reached = 0;
         self.logs.push(Log::new(file));
+        self.quoted_file.clear();
+        if self.listing != Listing::Off {
+            render::string(&mut self.quoted_file, file);
+        }
     }
 
     /// Each byte that was read has to lie in exactly one span.
@@ -198,21 +204,26 @@ impl Account {
         if json {
             buf.extend_from_slice(b"{\"file\":");
         }
-        render::string(buf, file);
+        // Every span of this file repeats the same quoted path.
+        if !self.quoted_file.is_empty() && self.logs.last().is_some_and(|log| log.name == file) {
+            buf.extend_from_slice(&self.quoted_file);
+        } else {
+            render::string(buf, file);
+        }
         if json {
-            buf.extend_from_slice(format!(",\"kind\":\"{}\"", kind).as_bytes());
+            write!(buf, ",\"kind\":\"{}\"", kind)?;
             if let Some(origin) = source {
                 buf.extend_from_slice(b",\"source\":");
                 render::string(buf, origin);
             }
             if let Some((a, b)) = span {
-                buf.extend_from_slice(format!(",\"start\":\"{}\",\"end\":\"{}\"", a, b).as_bytes());
+                write!(buf, ",\"start\":\"{}\",\"end\":\"{}\"", a, b)?;
             }
             if let Some(n) = id {
-                buf.extend_from_slice(format!(",\"id\":\"{}\"", n).as_bytes());
+                write!(buf, ",\"id\":\"{}\"", n)?;
             }
             if let Some((at, message)) = fault {
-                buf.extend_from_slice(format!(",\"at\":\"{}\",\"reason\":", at).as_bytes());
+                write!(buf, ",\"at\":\"{}\",\"reason\":", at)?;
                 render::string(buf, message);
             }
             if level == Level::Damage {
@@ -221,7 +232,7 @@ impl Account {
             buf.push(125);
         } else {
             if let Some((a, b)) = span {
-                buf.extend_from_slice(format!(" [{},{})", a, b).as_bytes());
+                write!(buf, " [{},{})", a, b)?;
             }
             buf.push(32);
             buf.extend_from_slice(kind.as_bytes());
@@ -230,10 +241,10 @@ impl Account {
                 buf.extend_from_slice(origin.as_bytes());
             }
             if let Some(n) = id {
-                buf.extend_from_slice(format!(" id={}", n).as_bytes());
+                write!(buf, " id={}", n)?;
             }
             if let Some((at, message)) = fault {
-                buf.extend_from_slice(format!(" at {} {}", at, message).as_bytes());
+                write!(buf, " at {} {}", at, message)?;
             }
             if level == Level::Damage {
                 buf.extend_from_slice(b" DAMAGE");
