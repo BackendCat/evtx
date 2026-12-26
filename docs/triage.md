@@ -88,18 +88,10 @@ with an earlier copy, a backup or forwarded events of the same computer.
 
 ## Clear notices
 
-A clear notice is evidence in the file that holds it. Check the channel,
-computer and account in the event. Inspect all notices, including any
-recovered ones, with a second pass.
-
-```sh
-evtx --recover --flat Logs | jq -c '
-  select(.Provider_Name == "Microsoft-Windows-Eventlog" and
-        ((.Channel == "Security" and .EventID == 1102) or
-         (.Channel == "System" and .EventID == 104))) |
-  {__file, __offset, __source, __partial, Computer, Channel, EventID,
-   target: .["UserData.LogFileCleared.Channel"]}'
-```
+Run `evtx --recover --jsonl Logs` and check the status. In `System`, match
+the provider name `Microsoft-Windows-Eventlog` ignoring ASCII case. Check
+`Channel` and numeric `EventID` together. Inspect the computer and account,
+including on recovered records. Flat names can collide.
 
 Check both exit codes. To see between which numbers a log jumps:
 
