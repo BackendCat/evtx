@@ -125,8 +125,9 @@ Look for `"partial":true` in a tree, `"__partial":"true"` in flat JSON or
 It names one reason. A damaged tail takes precedence over a value repair.
 
 - `event hidden behind another` stands on an event that was removed. Tools like `eventlogedit` make the event before it
-  longer, so that it covers the removed one. Both are marked. `__offset` is where the removed event begins. Whoever can
-  write the log can also put a false event there. Other readers count one event less.
+  longer, so that it covers the removed one. Both are marked. `__offset` is where the removed event begins. The tool
+  numbers the later events anew, so two events can have the same `EventRecordID`. Whoever can write the log can also
+  put a false event there. Other readers count one event less.
 
 - An XML substitution above is a note. A broken UTF-16 pair becomes U+FFFD,
   and `[invalid SYSTEMTIME ...]` shows all eight words of a bad date. Those
