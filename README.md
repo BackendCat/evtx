@@ -1,15 +1,15 @@
 # evtx
 
-Read Windows event logs on Linux, and see what is damaged, hidden or missing in them.
+Find damaged, hidden or missing Windows events on Linux or macOS.
 
 [![proved build](https://github.com/BackendCat/evtx/actions/workflows/proved.yml/badge.svg)](https://github.com/BackendCat/evtx/actions/workflows/proved.yml)
-[![platform: x86-64 Linux](https://img.shields.io/badge/platform-x86--64%20Linux-e9a93c)](#install)
+[![Linux and macOS](https://img.shields.io/badge/platform-Linux%20%7C%20macOS-e9a93c)](#install)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
 ## Example
 
 Fox-IT removed an event from the first log and repaired the checksums, as `eventlogedit` does.
-The event is still there, at byte 74288.
+It remains at byte 74288.
 
 <!-- script -->
 ```bash
@@ -77,7 +77,13 @@ conclusion. In 200 of 546 healthy logs the clock goes back at least once. An edi
 
 ## Install
 
-For x86-64 Linux, without dependencies.
+Proved on x86-64 Linux with AVX2.
+[Mac, ARM Linux and older PCs](docs/portable.md) have optional `-unproved` downloads.
+Unproved means this build lacks Rattle's compiler proof.
+
+### Proved build
+
+No dependencies.
 
 ```sh
 curl -fLO https://github.com/BackendCat/evtx/releases/download/v0.2.1/evtx-0.2.1-linux-x86_64.tar.gz
@@ -86,7 +92,7 @@ sha256sum -c evtx-0.2.1-linux-x86_64.tar.gz.sha256 && tar -xf evtx-0.2.1-linux-x
 sudo install evtx-0.2.1-linux-x86_64/evtx /usr/local/bin/
 ```
 
-To check who built it, run `gh attestation verify evtx-0.2.1-linux-x86_64.tar.gz --repo BackendCat/evtx`.
+Verify with `gh attestation verify evtx-0.2.1-linux-x86_64.tar.gz --repo BackendCat/evtx`.
 
 ## A folder of logs
 

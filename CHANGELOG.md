@@ -2,6 +2,8 @@
 
 ## 0.2.1 - 2026-12-26
 
+- Add optional unproved builds for macOS, ARM64 Linux and older x86-64 Linux PCs. See [installation](docs/portable.md).
+
 - Repeated field paths could turn a 1 MB log into nearly 2 GB of flat
   output. Each event now has its own [key limit](docs/guarantees.md#resource-limits).
   A 64 KiB block can emit at most 1 MiB of keys.
