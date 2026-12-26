@@ -1,7 +1,7 @@
 pub mod Template
-pub from Rattle.document.specs.Template use seen, resolve, definition
+pub from Rattle.document.specs.Template use seen, resolve, definition, instance
 pub mod Binding
-pub from Rattle.document.specs.Binding use bind, short, word, Field, substitute, include, omit, Payload, Partition
+pub from Rattle.document.specs.Binding use bind, short, word, Field, substitute, include, omit, reference, Payload, Partition
 
 from Prim.Native.Nat use ℕ, ◌+◌
 from Rattle.quoting.specs use encoded

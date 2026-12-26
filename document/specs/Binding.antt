@@ -88,3 +88,18 @@ walked b stop i pos (suc n) start xs h =
 pub partition : (b : List ℕ) (start stop : ℕ) → Partition start (bind b start stop)
 partition b start stop =
   grind (walked b stop (start + 4) (start + 4 + word b start * 4) (word b start) start [] grind)
+
+-- The reference consumes a WORD and the declared type. The descriptor
+-- supplies the instance type, which may be NULL or an array.
+abbrev pub Selection : Type 0
+Selection = Result (Field × ℕ) (ℕ × ℕ)
+
+abbrev pub selected : ℕ → Option Field → Selection
+selected at none = Err (at, 2)
+selected at (some x) = Ok (x, at + 3)
+
+abbrev pub reference : List ℕ → ℕ → ℕ → List Field → Selection
+reference b at stop fields =
+  cond (ltb (length b) stop) (Err (at, 1))
+  (cond (ltb stop (at + 3)) (Err (at, 1))
+    (selected at (substitute fields (get_or b at 0) (get_or b (at + 1) 0))))

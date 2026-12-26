@@ -167,8 +167,8 @@ impl Decoder<'_> {
 
     fn instance(&mut self, c: &mut Cursor<'_>, out: &mut Vec<Node>, depth: usize) -> Read<()> {
         let start = c.pos - 1;
-        let (offset, end, table_start) = document::resolve(c.chunk, start, c.end, &self.active)
-            .map_err(|(at, code)| {
+        let (offset, end, table_start, mut fields, next) =
+            document::instance(c.chunk, start, c.end, &self.active).map_err(|(at, code)| {
                 (
                     at,
                     match code {
@@ -178,13 +178,15 @@ impl Decoder<'_> {
                         5 => "template offset",
                         6 => "template ID mismatch",
                         7 => "template size",
+                        9 => "substitution count",
+                        10 => "reserved descriptor byte",
                         _ => "truncated field",
                     },
                 )
             })?;
         let def = Cursor::new(c.chunk, offset + 24, end)?;
-        c.pos = table_start;
-        let mut fields = slots(c)?;
+        slots(c.chunk, table_start, &mut fields)?;
+        c.pos = next;
         if c.pos > self.cut {
             // An erased type byte cannot establish NULL. Keep the
             // dependent structure with a missing value (unassigned 127).
@@ -393,10 +395,20 @@ fn substitution<'a>(
     values: Option<&[document::Field]>,
     repeat: &mut Repetition,
 ) -> Read<Slot<'a>> {
-    let at = c.pos;
-    let token = c.take(3)?;
-    let (kind, start, end) = document::substitute(values.unwrap_or(&[]), token[0], token[1])
-        .ok_or((at, "substitution index"))?;
+    let ((kind, start, end), next) =
+        document::reference(c.chunk, c.pos, c.end, values.unwrap_or(&[])).map_err(
+            |(at, code)| {
+                (
+                    at,
+                    if code == 2 {
+                        "substitution index"
+                    } else {
+                        "truncated field"
+                    },
+                )
+            },
+        )?;
+    c.pos = next;
     let bytes = Cursor::new(c.chunk, start, end)?;
     repeat.item(Slot { kind, bytes })
 }

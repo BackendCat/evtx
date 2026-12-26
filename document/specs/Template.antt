@@ -1,6 +1,6 @@
 from Prim.Native.Nat use ℕ, ◌+◌
 from RattleGenerated.Prelude use Err, Ok, Result
-from Rattle.document.specs.Binding use word
+from Rattle.document.specs.Binding use word, Field, bind, Table
 from native.List use get_or, length
 from native.Bool use eqb, ltb
 from std.Bool use Bool, cond, false, true
@@ -52,3 +52,14 @@ resolve b start stop active =
           (cond (ltb p (start + 10)) cycle (definition b start stop p))))))
       (Err (start + 1, 3))))
     (Err (start, 2)))))
+
+abbrev pub Instance : Type 0
+Instance = Result (ℕ × ℕ × ℕ × List Field × ℕ) (ℕ × ℕ)
+
+abbrev pub with_table : ℕ → ℕ → ℕ → Table → Instance
+with_table p end at (Err (i, code)) = Err (i, code + 7)
+with_table p end at (Ok (xs, next)) = Ok (p, end, at, xs, next)
+
+abbrev pub instance : List ℕ → ℕ → Window → Instance
+instance b stop (Err e) = Err e
+instance b stop (Ok (p, end, at)) = with_table p end at (bind b at stop)

@@ -128,6 +128,7 @@ fn word(bytes: &[u8], i: usize) -> u32
 pub fn bind(bytes: &[u8], start: usize, stop: usize) -> Result<(Vec<Field>, usize), (usize, u8)>
     ensures { result ≡ specs.bind bytes.now start stop }
     ensures ranges { specs.Partition start result }
+    ensures reason { (i code : ℕ) → result ≡ Err (i, code) → code ≤ 3 }
     ensures bounded {
         (xs : List specs.Field) (end : ℕ) → result ≡ Ok (xs, end) →
         (length xs * 4 + start + 4 ≤ end) × (end ≤ stop) × (stop ≤ length bytes.now)
@@ -285,4 +286,45 @@ pub fn resolve(bytes: &[u8], start: usize, stop: usize, active: &[usize])
         return Err((p + 20, 7));
     }
     Ok((p, end, if p == i { end } else { i }))
+}
+
+#[total]
+pub fn instance(bytes: &[u8], start: usize, stop: usize, active: &[usize])
+    -> Result<(usize, usize, usize, Vec<Field>, usize), (usize, u8)>
+    ensures { result ≡ specs.instance bytes.now stop (specs.resolve bytes.now start stop active.now) }
+    ensures window {
+        (p end at : ℕ) (xs : List specs.Field) (next : ℕ) →
+        result ≡ Ok (p, end, at, xs, next) →
+        (512 ≤ p) × (p + 24 < end) × (end ≤ stop) × (specs.seen active.now p ≡ false) ×
+        (start + 10 ≤ at) × (at + 4 + length xs * 4 ≤ next) × (next ≤ stop) ×
+        (stop ≤ length bytes.now) × specs.Payload (at + 4 + length xs * 4) next xs
+    }
+{
+    let (p, end, at) = match resolve(bytes, start, stop, active) {
+        Err(error) => return Err(error),
+        Ok(window) => window,
+    };
+    match bind(bytes, at, stop) {
+        Ok((fields, next)) => Ok((p, end, at, fields, next)),
+        Err((i, code)) => Err((i, code + 7)),
+    }
+}
+
+#[total]
+#[inline]
+pub fn reference(bytes: &[u8], at: usize, stop: usize, fields: &[Field])
+    -> Result<(Field, usize), (usize, u8)>
+    ensures { result ≡ specs.reference bytes.now at stop fields.now }
+    ensures progress {
+        (x : specs.Field) (next : ℕ) → result ≡ Ok (x, next) →
+        (next ≡ at + 3) × (next ≤ stop) × (stop ≤ length bytes.now)
+    }
+{
+    if stop > bytes.len() || at > stop || stop - at < 3 {
+        return Err((at, 1));
+    }
+    match substitute(fields, bytes[at], bytes[at + 1]) {
+        Some(x) => Ok((x, at + 3)),
+        None => Err((at, 2)),
+    }
 }

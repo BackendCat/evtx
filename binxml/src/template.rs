@@ -7,21 +7,9 @@ pub struct Slot<'a> {
     pub bytes: Cursor<'a>,
 }
 
-pub fn slots(stream: &mut Cursor<'_>) -> Read<Vec<document::Field>> {
-    let (mut fields, end) =
-        document::bind(stream.chunk, stream.pos, stream.end).map_err(|(at, code)| {
-            (
-                at,
-                match code {
-                    2 => "substitution count",
-                    3 => "reserved descriptor byte",
-                    _ => "truncated field",
-                },
-            )
-        })?;
-
+pub fn slots(bytes: &[u8], table: usize, fields: &mut [document::Field]) -> Read<()> {
     for (i, (kind, start, stop)) in fields.iter_mut().enumerate() {
-        let at = stream.pos + 6 + 4 * i;
+        let at = table + 6 + 4 * i;
         if *kind == 142 {
             return Err((at, "binary array without item lengths"));
         }
@@ -30,7 +18,7 @@ pub fn slots(stream: &mut Cursor<'_>) -> Read<Vec<document::Field>> {
         }
         // Preserve bit masks in every item of an irregular Boolean array.
         if *kind == 141 {
-            let mut scan = Cursor::new(stream.chunk, *start, *stop)?;
+            let mut scan = Cursor::new(bytes, *start, *stop)?;
             while scan.left() > 0 {
                 if scan.word()? > 1 {
                     *kind = 135;
@@ -38,8 +26,7 @@ pub fn slots(stream: &mut Cursor<'_>) -> Read<Vec<document::Field>> {
             }
         }
     }
-    stream.pos = end;
-    Ok(fields)
+    Ok(())
 }
 
 // Each array repeats its containing element. Resume at the next item of
