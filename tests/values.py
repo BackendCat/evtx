@@ -104,6 +104,10 @@ def limits():
     escaped = log(2, b'\r'*24000, ref()*80)
     assert one(escaped, 'output limit') == []
     assert one(escaped, 'output limit', xml=True) == []
+    # DEL expands in the terminal filter after the checked tree renderer.
+    terminal = log(2, b'\x7f' * 24000, ref() * 80)
+    assert one(terminal, 'output limit') == []
+    assert one(terminal, 'output limit', xml=True) == []
     # 64 escaped fields of 131071 bytes, 48 literal bytes and
     # 16 bytes of markup including LF fill the line exactly.
     for extra in (48, 49):

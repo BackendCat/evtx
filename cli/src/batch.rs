@@ -127,7 +127,12 @@ pub fn decode(
     let offset = base + start as u64;
     match render::record(line, mode, file, offset, id, written, &decoded.root, partial) {
         Ok(()) => {
+            // Escapes for the terminal can grow a line after rendering.
             render::quiet(line, xml);
+            if line.len() > render::LIMIT {
+                event.fault = Some((start, "output limit"));
+                return event;
+            }
             event.repaired = decoded.fault.is_none() && repair.is_some();
             event.fault = decoded.fault.or(repair);
             event.length = line.len();
