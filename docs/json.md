@@ -212,7 +212,8 @@ A log is a header of 4 KiB and then blocks of 64 KiB, which Windows calls chunks
 | `declared chunk is empty` | A block that should hold events is zero. |
 | `short chunk`, `missing declared chunks`, `short file header`, `missing file header` | Fewer bytes than expected. |
 | `file signature` | This is no `.evtx` file, or its beginning was overwritten. Blocks are read all the same. |
-| `output limit` | An event of more than 8 MiB was left out. |
+| `name not printable as XML` | XML forbids escapes in names. Try `--jsonl`. |
+| `output limit` | The event exceeds 8 MiB. |
 | `expansion budget`, `expansion budget of the chunk` | Events that unpack to far more than real ones do were left out. |
 | `flat field limit`, `flat field path limit` | Flat output allows 1024 fields including metadata and 1024 bytes per path or key before adding a duplicate suffix. Try `--jsonl`. |
 | `flat key budget of the record` | The quoted keys exceed 16 times this record's byte span. Flat output skips the whole event and reports damage, even in slack. Later records have their own allowance. Try `--jsonl`. |

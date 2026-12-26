@@ -1,4 +1,4 @@
-use binxml::Element;
+use binxml::{Element, Node};
 use quoting::escape;
 
 pub const LIMIT: usize = 8 * 1024 * 1024;
@@ -23,6 +23,20 @@ fn steers(b: &[u8]) -> Option<(usize, u32)> {
         [0xef, 0xbf, c @ 0xbe..=0xbf, ..] => Some((3, 0xffc0 + c as u32 - 0x80)),
         _ => None,
     }
+}
+
+// A character reference is legal in text and values, never in a name.
+// Test the same characters that quiet would replace on the finished line.
+fn printable_names(item: &Element) -> bool {
+    fn printable(name: &str) -> bool {
+        name.char_indices().all(|(i, _)| steers(&name.as_bytes()[i..]).is_none())
+    }
+    printable(&item.name)
+        && item.attributes.iter().all(|(key, _)| printable(key))
+        && item.children.iter().all(|child| match child {
+            Node::Text(_) => true,
+            Node::Element(element) => printable_names(element),
+        })
 }
 
 /// The line with these characters written as escapes of JSON or XML. A
@@ -80,6 +94,9 @@ pub fn record(
     if matches!(mode, Format::Flat) {
         crate::flat::record(out, file, offset, id, written, tree, partial, source, span_bytes)?;
     } else if matches!(mode, Format::Xml) {
+        if !printable_names(tree) {
+            return Err("name not printable as XML");
+        }
         if binxml::line(out, tree, partial) {
             if let Some(origin) = source {
                 let mut marked = format!("<!-- {} -->", origin).into_bytes();

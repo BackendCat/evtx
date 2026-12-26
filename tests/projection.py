@@ -116,5 +116,17 @@ if __name__ == '__main__':
     assert '__source' not in row and row['Event.__source'] == 'covered'
     collision = project([], before=[('EventID', [], literal('other'))])
     assert collision['EventID'] == 'other' and collision['EventID#2'] == 7
+    # XML references can escape values, but cannot occur inside names.
+    key = 'a\u061cb'
+    for tag, attrs in [(key, []), ('Data', [(key, 'value')])]:
+        content = log(14, b'\0\xff', nodes(fx.NAME + 21, [('Outer', [], [(tag, attrs, literal(key))])]))
+        child = one(content)[0]['children'][0]['children'][0]
+        assert child['name'] == tag and child['children'] == [key]
+        if attrs:
+            assert dict(child['attributes'])[key] == 'value'
+        assert one(content, 'not printable as XML', xml=True) == []
+    values = log(14, b'\0\xff', nodes(fx.NAME + 21, [('Data', [('Key', key)], literal(key))]))
+    item = one(values, xml=True)[0][0]
+    assert item.text == item.get('Key') == key
     limits()
     print('flat fields, collisions and end marker checks passed')

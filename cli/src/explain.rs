@@ -82,6 +82,7 @@ pub fn explain(why: &str) -> &'static str {
             "a broken event. If some of it could be read, it is marked partial"
         }
         "gap after torn frame" => "bytes behind a broken event that could not be read",
+        "name not printable as XML" => "a name needs an escape that XML forbids here. Try --jsonl",
         "output limit" => "an event of more than 8 MiB was left out",
         "expansion budget" | "expansion budget of the chunk" => {
             "events that grow beyond any real one when they are unpacked were left out"
