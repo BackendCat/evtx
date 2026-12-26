@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+Folder scans now include files named exactly `.evtx` in any letter case.
+Previously, a scan could skip such a file and report no damage.
+
 ## 1.0.0 - 2026-12-26
 
 From 0.2.1, keep `--flat` and existing exports. The new spelling

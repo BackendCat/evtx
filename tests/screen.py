@@ -44,6 +44,13 @@ def folders():
     # The same call without folders, and the events themselves.
     assert len(run('--jsonl', 'logs')[0].splitlines()) == 4
     assert '4 events in 2 files' in run('--flat', 'logs')[1]
+    # The suffix can be the whole name.
+    dot = top / 'below' / '.EvTx'
+    dot.touch()
+    out, _ = run('--flat', top, status=1)
+    assert json.loads(out.splitlines()[-1]) == {'__end': 'evtx', 'records': 4, 'status': 1}
+    assert str(dot) in run('--summary', top, status=1)[0]
+    dot.unlink()
     (top / 'below' / 'cut.evtx').write_bytes(good[:-1])
     screen, _ = run('logs', status=1)
     assert 'DAMAGE in 1 file' in screen and 'the end is missing' in screen

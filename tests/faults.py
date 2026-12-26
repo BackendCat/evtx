@@ -46,6 +46,8 @@ FAULTS = [
      'line.len() > render::LIMIT', 'false', CLI, 'values.py'),
     ('an output failure looks like success', 'cli/src/main.rs',
      'let status = if dump.account.failed {', 'let status = if false {', CLI, 'io_errors.py'),
+    ('a folder scan skips a file named .evtx', 'cli/src/files.rs',
+     '.file_name()', '.extension()', CLI, 'screen.py'),
     ('hidden bytes behind an event are not told', 'binxml/src/decode.rs',
      '                        self.fault.get_or_insert(fault);\n', '', CLI, 'screen.py'),
     ('a repaired value hides a fault', 'cli/src/batch.rs',

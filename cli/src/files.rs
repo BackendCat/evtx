@@ -80,6 +80,10 @@ impl Found {
 }
 
 fn is_log(path: &Path) -> bool {
+    // A leading dot alone does not count as an extension separator.
     path.extension()
         .is_some_and(|e| e.to_string_lossy().eq_ignore_ascii_case("evtx"))
+        || path
+            .file_name()
+            .is_some_and(|name| name.to_string_lossy().eq_ignore_ascii_case(".evtx"))
 }
