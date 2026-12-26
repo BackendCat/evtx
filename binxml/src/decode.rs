@@ -125,6 +125,7 @@ impl Decoder<'_> {
             13 | 14 => {
                 let field = substitution(c, values, repeat)?;
                 if field.kind == 33 {
+                    self.charge(field.bytes.pos, field.bytes.left())?;
                     self.fragment(field.bytes, None, out, depth + 1)?;
                 } else if field.kind != 0 {
                     out.push(Node::Text(self.text(field)?));
@@ -205,7 +206,7 @@ impl Decoder<'_> {
                     let token = c.byte()?;
                     if token == 13 || token == 14 {
                         let field = substitution(c, values, repeat)?;
-                        if token == 14 && (field.kind == 0 || field.bytes.left() == 0) {
+                        if token == 14 && field.kind == 0 {
                             present = false;
                         } else {
                             text.push_str(&self.text(field)?);

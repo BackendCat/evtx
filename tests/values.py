@@ -26,12 +26,13 @@ def inline(label, offset):
     return pack('<IIHH', offset + 4, 0, fx.hash_name(label), len(label)) + wide(label + '\0')
 
 
-def log(kind, value, content=None, attribute=False):
+def log(kind, value, content=None, attribute=False, optional=False):
     # The first name is always inline, so inner elements may refer to it.
     name = inline('Event', fx.NAME - 4)
     attr = b''
     if attribute:
-        attr = b'\x06' + inline('Text', fx.NAME + len(name) + 1) + ref()
+        attr = b'\x06' + inline('Text', fx.NAME + len(name) + 1)
+        attr += b'\x0e' + ref()[1:] if optional else ref()
     if content is None:
         child = inline('Value', fx.NAME + len(name) - 4 + 1 + 7)
         content = element(child, ref())
@@ -76,6 +77,8 @@ def values():
     assert [n.text for n in mixed] == ['1', '-2']
     assert one(log(0, b''), xml=True)[0][0].text is None
     assert one(log(33, fx.FRAGMENT+b'\x05\x01\x01\x00x\x00\x00'), xml=True)[0][0].text == 'x'
+    assert one(log(1, b'', b'', True, True), xml=True)[0].get('Text') == ''
+    assert one(log(0, b'', b'', True, True), xml=True)[0].get('Text') is None
     assert one(log(1, wide(fx.TEXT), b'', True), xml=True)[0].get('Text') == fx.TEXT
     assert one(log(1, wide(fx.TEXT), b'', True))[0]['attributes'] == [['Text', fx.TEXT]]
 
