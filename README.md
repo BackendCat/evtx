@@ -8,8 +8,7 @@ Find damaged, hidden or missing Windows events on Linux or macOS.
 
 ## Example
 
-Fox-IT removed an event from the first log and repaired the checksums, as `eventlogedit` does.
-It remains at byte 74288.
+Fox-IT copied the log before editing and after shutdown. The latter hides record 105 at byte 74288.
 
 <!-- script -->
 ```bash
