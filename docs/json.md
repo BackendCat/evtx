@@ -1,4 +1,4 @@
-# Fields, account and reasons
+# Fields, values, account and reasons
 
 The events go to standard output, one on each line that ends with byte 10. The account and all messages go to standard error. Both are UTF-8, and
 JSON has one object on each line. Check the status too. A program that writes to a full disk can leave whole lines and still have lost some.
@@ -71,6 +71,34 @@ Check `__partial` before interpreting fields. A recovered `EventID` can
 be the string `"[missing]"`. Do not infer that there were no matches
 from an incomplete stream.
 
+## How values are written
+
+| In the log | Here |
+|---|---|
+| Time (FILETIME, SYSTEMTIME) | UTC, as `2016-07-08T18:12:51.6816402Z`, with all seven digits that the log has. A log has no time zone. 0 is `1601-01-01T00:00:00.0000000Z`. |
+| User or group (SID) | `S-1-5-18`. The name isn't looked up. |
+| GUID | `{b6e3f0a1-7c2d-4e5f-8a9b-0c1d2e3f4a5b}`, small letters. |
+| Signed and unsigned numbers | Decimal, with `-` below zero. |
+| Hex numbers, pointers, `Keywords` | `0x3e7`, small letters, no zeros in front. |
+| Floating point | The shortest decimal that gives the same number back, without an exponent. Also `NaN`, `inf`, `-inf`. |
+| Boolean | `true`, `false`. Some programs store other numbers, and then the number stands here. |
+| Bytes | Hex, capitals, as `01FE`. |
+| UTF-16 text | As it is, in any language, with zero characters inside. One zero at the end is dropped. |
+| ANSI text | Read as Windows-1252. With a byte over 127 the event is marked `unknown ANSI code page`: on a Russian or Chinese machine these letters come out wrong. Then try `evtx_dump --ansi-codec windows-1251`. |
+| Array | The element is repeated once for each item. |
+| Embedded XML | Elements, if the log has it as binary XML. Text, if it has it as text. |
+| Empty text | `""`. |
+| Absent (NULL) | Usually an empty element. An optional attribute or element is left out. |
+| Lost to damage | `[missing]`. |
+
+**Where others write something else.** Compared value by value with evtx_dump 0.18.0, python-evtx 0.8.1 and, for 783
+events, Windows itself:
+
+- Windows and evtx_dump write `_` for a character that XML can't hold and end a text at a zero character. After the year
+  9999 they drop digits. They show `1601-01-01` for an impossible date. evtx_dump shows `0` where bytes are lost.
+- Windows writes `true` for any Boolean that isn't 0, and rounds floating point numbers.
+- python-evtx writes bytes as base64, hex with zeros in front, an array as one text and times to the microsecond.
+
 ## Trees with `--jsonl` and `--xml`
 
 `--jsonl` has `file`, `offset`, `id` and `written` as text, and `tree`. Each element has `name`, `attributes` as pairs, and `children`, which are texts and
@@ -96,9 +124,13 @@ Look for `"partial":true` in a tree, `"__partial":"true"` in flat JSON or
 `<!-- partial -->` before XML. Match the file and record offset to the account.
 It names one reason. A damaged tail takes precedence over a value repair.
 
+- `event hidden behind another` stands on an event that was removed. Tools like `eventlogedit` make the event before it
+  longer, so that it covers the removed one. Both are marked. `__offset` is where the removed event begins. Whoever can
+  write the log can also put a false event there. Other readers count one event less.
+
 - An XML substitution above is a note. A broken UTF-16 pair becomes U+FFFD,
   and `[invalid SYSTEMTIME ...]` shows all eight words of a bad date. Those
-  repairs are notes.
+  repairs and an unknown ANSI code page are notes.
 - A recovered fragment can have `[missing]` for lost data. A complete event
   can have unexpected bytes behind it. Both count as damage.
 
@@ -109,7 +141,7 @@ A marker can also occur literally. Keep the original file.
 `--account` writes lines for people. Here is a line from `--account-json`.
 
 ```json
-{"file":"post-Security.evtx","kind":"partial","start":"73608","end":"75248","id":"104","at":"74280","reason":"bytes after end token","damage":true}
+{"file":"post-Security.evtx","kind":"partial","start":"73608","end":"74288","id":"104","at":"74280","reason":"bytes after end token","damage":true}
 ```
 
 The lines with `start` and `end` divide each input. Each begins where the one before ended, from 0 to the last byte that was read. Offsets are decimal
@@ -138,6 +170,7 @@ A log is a header of 4 KiB and then blocks of 64 KiB, which Windows calls chunks
 | `reason` | What it means |
 |---|---|
 | `bytes after end token` | Hidden bytes behind an event, inside its record. `eventlogedit` and tools like it leave this. |
+| `event hidden behind another` | An event in those bytes. It was read, and is in the output. |
 | `chunk out of sequence`, `broken circular sequence` | The event numbers jump between two blocks. |
 | `record ID out of sequence` | They jump inside a block. |
 | `records after the last one are gone` | The file header has counted more events than there are. |
@@ -172,6 +205,7 @@ Any other reason on an event is a place where [its encoding](binxml.md) breaks a
 | `nonzero slack` | Old bytes behind the last event of a block. Whole older events in them are counted, and not read. |
 | `illegal XML character` | XML alone shows a named mark. JSON keeps the character. |
 | `unpaired surrogate`, `invalid SYSTEMTIME` | A value was repaired. |
+| `unknown ANSI code page` | Text with bytes over 127 that doesn't say its code page. It was read as Windows-1252. |
 | `file declares no CRC`, `chunk declares no CRC` | The corresponding checksum test is skipped. |
 | `framing resumed from live suffix` | Reading went on behind a broken event. |
 | `unknown file flags`, `unknown chunk flags`, `file header padding` | Something in a header that this program doesn't know. |

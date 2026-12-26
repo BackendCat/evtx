@@ -12,6 +12,8 @@ event log folder to see counts, time ranges and damaged files. Use
 - `--flat` ends with a record count and status. Check this line before
   accepting a rule search as complete. A missing line means the stream
   is incomplete.
+- An event that a tool like `eventlogedit` hid behind another is read and
+  marked. It stands in the account as `event hidden behind another`.
 - Old bytes in unused space give a note. Damage gives status 1.
   Argument and I/O failures take precedence with status 2.
 

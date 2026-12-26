@@ -20,12 +20,13 @@ when the proof passes.
 ## Handling an untrusted log
 
 - Keep the original separate. Use a stable copy under an account with
-  limited access. Inspect links before reading a directory. A file link
-  can point outside the copy.
+  limited access. A link in the folder can point outside the copy. The
+  overview counts links, and doesn't follow those to folders.
 - Write into a fresh private directory. The shell opens redirects before
   evtx runs. A link or a reused name could overwrite the input.
-- Limit memory, time and disk space. A small file can produce much more
-  output than input. Keep stdout, stderr and the status together.
+- Limit memory, time and disk space. In our tests 1 MiB of a hostile log
+  made 1 GB of output in 4 seconds, with under 100 MB of memory.
+  Keep stdout, stderr and the status together.
 - Treat decoded values as untrusted data. Tools that print raw strings
   can restore control characters escaped in the original JSON.
 - Check critical events against another source. Someone able to rewrite

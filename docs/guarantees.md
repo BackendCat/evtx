@@ -16,9 +16,10 @@ such checks. Acceptance of real logs is tested separately.
 | Each framing fault code implies the corresponding failed check, including a CRC mismatch when a bad CRC is reported. | proof | `FileFault`, `Fault`, `MetadataFault`, `feed` |
 | On a completed read the account spans cover the file in order, even after a cut. | proof, and tests for file offsets, recovery and writing the account | `Covers`, `tests/damage.py` `check` and `exhaustive`, `tests/formats.py` `audit` |
 | A good sample yields its events. Unexpected bytes after the end token inside a record raise damage, even with valid CRCs. | tests | `tests/streams.py` `read`, `tests/removed.py`, `tests/screen.py` `old_header` |
+| An event that another record covers is read and marked, if its first size and its content are whole. | tests | `tests/removed.py`, `tests/hostile.py` `tails`, `tests/readme.py` against the log before the edit |
 
-The frame rule says nothing about an apparent record *inside* a damaged
-span or about decoding the payload. The free offset comes from the log.
+The proved frame rule says nothing about a record *inside* the span of another
+or about decoding the payload. The free offset comes from the log.
 Flag 4 can disable a CRC check. Framing does not establish the truth of a
 timestamp, ID or header. The CLI decides severity and supplies English reasons.
 
@@ -67,7 +68,7 @@ what was emitted. An unreadable event can give status 1 and a correct count.
 
 ## What we do not promise
 
-- A clean result cannot rule out deletions or forgeries. Compare with an independent copy or forwarded events.
+- Status 0 is no proof that nobody touched the log. Whoever can write the file can remove an event and repair the rest. Compare with an independent copy or forwarded events.
 - Recovery is incomplete. Keep the input and check the [account](json.md). Try `evtx_dump --recover-records` for unused space and `evtx_dump --messages` for provider text.
 - The [offline profile](binxml.md) can disagree with Windows. Check important values against Windows and the original bytes. Overview times use the first 19 characters of a timestamp of the expected shape, with the record header as fallback. They are not date validation.
 - Memory, time and total output can run out. Limit resources and keep partial results separate. A marker can occur literally in the input. Prefer JSON when XML would change a value.

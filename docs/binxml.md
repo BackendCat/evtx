@@ -40,7 +40,7 @@ supply a NULL item. This array policy is implemented in
 [template.rs](../binxml/src/template.rs).
 
 See [value.rs](../binxml/src/value.rs) for scalar spellings. The profile
-uses Windows-1252 for ANSI, decimal numbers, round-trip float text,
+uses Windows-1252 for ANSI and marks its high bytes, decimal numbers, round-trip float text,
 lowercase hex with 0x for pointers and hex integers, and contiguous
 uppercase hex for binary. Keep signed Boolean words other than 0 and 1.
 Render FILETIME as unsigned ticks since 1601 in UTC, with seven fraction
@@ -73,6 +73,10 @@ encounter order. The function succeeds exactly when the complete line
 fits in 8388608 bytes. Failure clears the buffer. While writing the
 tree the checked helper can return up to 8388622 bytes. See the
 [JSON format](json.md) for the envelope and the flat projection.
+
+A record can lie in the nonzero bytes behind the outer end token of another.
+Decode it too if it has the signature and a size that fits, and mark it. Its
+last size belongs to the outer record. Go on behind it in the same way.
 
 Structural failures are refusals. A valid document with an anomalous
 outer tail, a repairable scalar or a missing repeated record length can
