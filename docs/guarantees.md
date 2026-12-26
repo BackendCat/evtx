@@ -72,6 +72,36 @@ Flat event metadata comes from the CLI. It prefixes log keys starting with
 and check its count, status and the process exit. The trailer only describes
 what was emitted. An unreadable event can give status 1 and a correct count.
 
+## Resource limits
+
+These are implementation limits. The proofs of local operations do not
+bound the time or memory of the program.
+
+- Each 64 KiB chunk has 524288 decoding steps and 8 MiB of charged input
+  for framed events. Covered and slack events share a separate 131072
+  steps and 2 MiB. Each record also has at most 65536 steps and 2 MiB.
+  Reusing a template costs work each time. These counters can run out
+  before the end of a chunk. See [the charging rules](binxml.md#bounds-and-proof-boundary).
+- Content depth must be below 64. A template already active cannot be
+  entered again. Header table walks mark visited offsets. Namespaces
+  allow 256 active bindings and 4096 bytes per URI.
+- Each event line fits in 8 MiB including LF after escaping. Flat output
+  allows 1024 fields including metadata. A path or key fits in 1024
+  bytes before a duplicate suffix.
+- For each flat event, add the bytes of its quoted JSON keys, including
+  metadata, suffixes and escapes. The limit is 16 times the length of
+  its byte account span. Spans are disjoint, so the keys in one chunk
+  fit in 1 MiB. Values, punctuation between fields and the account are
+  separate. An earlier event cannot spend this allowance.
+- If the keys do not fit, no part of the line is emitted. The account
+  gives the offset and `flat key budget of the record`. The trailer
+  counts only emitted records. Its status and the process status are 1
+  unless an I/O error takes precedence. This includes requested slack
+  events. Use `--jsonl` to avoid the flat limits. See `key_edge` and
+  `separate_keys` in [the tests](../tests/hostile.py).
+- Up to eight workers stage at most 512 KiB per chunk, with at most
+  24 chunks in flight. A larger batch is decoded again in order.
+
 ## What we rely on
 
 - The AnTT checker, Rattle compiler and runtime have to implement their rules. A build without proofs can accept changes that break a contract.

@@ -210,7 +210,7 @@ A log is a header of 4 KiB and then blocks of 64 KiB, which Windows calls chunks
 | `output limit` | An event of more than 8 MiB was left out. |
 | `expansion budget`, `expansion budget of the chunk` | Events that unpack to far more than real ones do were left out. |
 | `flat field limit`, `flat field path limit` | Flat output allows 1024 fields including metadata and 1024 bytes per path or key before adding a duplicate suffix. Try `--jsonl`. |
-| `flat key budget of the chunk` | Flat output spends at most 1 MiB on the keys of one 64 KiB block. The events after that were left out. Try `--jsonl`. |
+| `flat key budget of the record` | The quoted keys exceed 16 times this record's byte span. Flat output skips the whole event and reports damage, even in slack. Later records have their own allowance. Try `--jsonl`. |
 
 Any other reason on an event is a place where [its encoding](binxml.md) breaks a rule, and the event is left out. These include `attribute list size`,
 `bad ANSI byte`, `binary array without item lengths`, `dependency index`, `duplicate expanded attribute`, `duplicate or excess attribute`, `element size`,
@@ -229,7 +229,7 @@ Any other reason on an event is a place where [its encoding](binxml.md) breaks a
 | `chunk beyond declared count` | Events in blocks that this old header doesn't count. They were read. Some programs skip them. |
 | `oldest chunk follows the newest` | A log of a fixed size went round. |
 | `nonzero slack` | Old bytes behind the last event of a block. By default the overview counts possible frames. |
-| `event in slack` | An old record in unused space was read. The account gives it `source` `slack`. A frame there that can't be read is `unreadable` with one of the reasons above, without `damage`. |
+| `event in slack` | An old record in unused space was read. The account gives it `source` `slack`. An undecodable frame there is `unreadable` without `damage`. The flat key limit on a decoded event still reports `damage`. |
 | `illegal XML character` | XML alone shows a named mark. JSON keeps the character. |
 | `unpaired surrogate`, `invalid SYSTEMTIME` | A value was repaired. |
 | `unknown ANSI code page` | Text with bytes over 127 that doesn't say its code page. It was read as Windows-1252. |

@@ -58,7 +58,7 @@ and license of code you port. Use GPL tools only as separate programs.
 
 ## Release
 
-From a clean checkout run `tools/release.sh 0.2.0`. This builds with proofs
+From a clean checkout run `tools/release.sh 0.2.1`. This builds with proofs
 and writes the archive and checksum under `.scratch/release`. Supplying a
 binary as the second argument skips the build. The script checks version
 and format but cannot tell how the binary was built. CI tests the packaged

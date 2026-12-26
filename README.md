@@ -13,9 +13,9 @@ The event is still there, at byte 74288.
 
 <!-- script -->
 ```bash
-curl -fLO https://github.com/BackendCat/evtx/releases/download/v0.2.0/evtx-0.2.0-linux-x86_64.tar.gz
-tar -xf evtx-0.2.0-linux-x86_64.tar.gz
-PATH=$PWD/evtx-0.2.0-linux-x86_64:$PATH
+curl -fLO https://github.com/BackendCat/evtx/releases/download/v0.2.1/evtx-0.2.1-linux-x86_64.tar.gz
+tar -xf evtx-0.2.1-linux-x86_64.tar.gz
+PATH=$PWD/evtx-0.2.1-linux-x86_64:$PATH
 curl -fLO https://raw.githubusercontent.com/fox-it/danderspritz-evtx/5e0adbee6d06bf640133815e8a21b37a371281d2/examples/pre-Security.evtx
 curl -fLO https://raw.githubusercontent.com/fox-it/danderspritz-evtx/5e0adbee6d06bf640133815e8a21b37a371281d2/examples/post-Security.evtx
 evtx pre-Security.evtx post-Security.evtx
@@ -80,13 +80,13 @@ conclusion. In 200 of 546 healthy logs the clock goes back at least once. An edi
 For x86-64 Linux, without dependencies.
 
 ```sh
-curl -fLO https://github.com/BackendCat/evtx/releases/download/v0.2.0/evtx-0.2.0-linux-x86_64.tar.gz
-curl -fLO https://github.com/BackendCat/evtx/releases/download/v0.2.0/evtx-0.2.0-linux-x86_64.tar.gz.sha256
-sha256sum -c evtx-0.2.0-linux-x86_64.tar.gz.sha256 && tar -xf evtx-0.2.0-linux-x86_64.tar.gz
-sudo install evtx-0.2.0-linux-x86_64/evtx /usr/local/bin/
+curl -fLO https://github.com/BackendCat/evtx/releases/download/v0.2.1/evtx-0.2.1-linux-x86_64.tar.gz
+curl -fLO https://github.com/BackendCat/evtx/releases/download/v0.2.1/evtx-0.2.1-linux-x86_64.tar.gz.sha256
+sha256sum -c evtx-0.2.1-linux-x86_64.tar.gz.sha256 && tar -xf evtx-0.2.1-linux-x86_64.tar.gz
+sudo install evtx-0.2.1-linux-x86_64/evtx /usr/local/bin/
 ```
 
-To check who built it, run `gh attestation verify evtx-0.2.0-linux-x86_64.tar.gz --repo BackendCat/evtx`.
+To check who built it, run `gh attestation verify evtx-0.2.1-linux-x86_64.tar.gz --repo BackendCat/evtx`.
 
 ## A folder of logs
 
@@ -138,10 +138,9 @@ the CLI checks on file offsets, decoding and output.
 
 ## Limits
 
-- A 4 GB log, made by repeating one block of a Security log, took 10 to 16 seconds and at most 15 MiB of memory on a busy laptop: overview, summary and both kinds of JSON.
 - No live logs, no old `.evt` files, no message texts.
 - An attacker's log can fill your disk: the output can be hundreds of times larger than the log. [Set limits](SECURITY.md).
-- An event of more than 8 MiB is left out and reported.
+- Oversized events or [flat keys](docs/guarantees.md#resource-limits) are reported. Check status 1 for missing events.
 - Rattle is a research preview. Nobody has audited this program.
 
 ## Documentation
@@ -157,3 +156,5 @@ Did it find something, or miss something? [Tell us](https://github.com/BackendCa
 ## License
 
 [MIT](LICENSE). The archive has the [licenses of others](THIRD_PARTY.md).
+
+AI agents (Claude and Codex) wrote the code, the proofs and the texts. [docs/guarantees.md](docs/guarantees.md) says what is proved, what is tested and what is trusted.

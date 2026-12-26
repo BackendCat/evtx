@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.1 - 2026-12-26
+
+- Repeated field paths could turn a 1 MB log into nearly 2 GB of flat
+  output. Each event now has its own [key limit](docs/guarantees.md#resource-limits).
+  A 64 KiB block can emit at most 1 MiB of keys.
+- If an event exceeds that limit, `--flat` skips it and continues.
+  The account identifies the record. Both the final line and the exit
+  status report damage, including with `--recover`. Try `--jsonl` for the tree.
+
 ## 0.2.0 - 2026-12-26
 
 - **Changed:** an event found inside another one is `hidden`. It is `partial` only
@@ -13,8 +22,6 @@
 - `--summary` writes one row per file: record gaps, clock steps, clear notices
   and the first and last number and time. See
   [what healthy and edited logs show](docs/triage.md).
-- Limit the keys of `--flat` to 1 MiB for each 64 KiB block. A log of 1 MB with long
-  field names could give 2 GB of output.
 - Check recovery bounds and slack partitions in the proved build.
 - Reduce memory for the overview, stop early on a closed pipe unless an
   account still needs the input and show progress on slow terminal reads.

@@ -126,8 +126,9 @@ evtx --carve --recover --json cut.bin > cut.jsonl
   sizes inside one chunk. The first matching frame takes precedence. A
   fragment without a matching frame can remain unused bytes. A frame
   without a readable event has an unreadable span. That is usual in old
-  bytes and raises no status. Only a surviving tree is emitted. Reused
-  templates can be misleading.
+  bytes and raises no status. Only a surviving tree is emitted. If its
+  [flat keys](guarantees.md#resource-limits) do not fit, the omission
+  raises status 1. Reused templates can be misleading.
 - An event from slack is no removed event by itself. It can be a copy of a
   live one, older than the first live one, or of another log. First look
   for its number and time among the live events of the same channel.
