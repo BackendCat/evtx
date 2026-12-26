@@ -133,7 +133,8 @@ evtx --carve --recover --json cut.bin > cut.jsonl
   for its number and time among the live events of the same channel.
 - **An old event of the log's own channel with a number above `last_id` is
   different.** It stays if somebody cuts off the last events and doesn't wipe
-  them. The six healthy sets have none among 6223 old events.
+  them. The six healthy sets have 3501 old events of
+  the log's own channel, and none of them is so.
 - `--carve` searches at any alignment for `ElfChnk` followed by NUL, header
   size 128 and free offset 512 through 65536. A match takes the next
   65536 bytes or the remaining input on a cut. An earlier false match can
