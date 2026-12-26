@@ -59,7 +59,7 @@ data = fx.header() + block
 assert len(events(data)) == 2
 first, second, stale, damaged = events(data, '--recover')
 assert '__hidden' not in first and '__hidden' not in second
-assert stale['__hidden'] == damaged['__hidden'] == 'true'
+assert stale.get('__hidden') == damaged.get('__hidden') == 'true'
 assert stale['__source'] == damaged['__source'] == 'slack'
 assert '__partial' not in stale and damaged['__partial'] == 'true'
 a, b = events(data, '--recover', mode='--json')[2:]
