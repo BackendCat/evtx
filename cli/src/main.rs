@@ -21,11 +21,20 @@ fn wide(b: &[u8], i: usize) -> u64 {
 struct Dump {
     account: Account,
     output: BufWriter<Stdout>,
+    output_failed: bool,
     mode: Format,
     line: Vec<u8>,
 }
 
 impl Dump {
+    // Losing the event sink must not truncate an independent account.
+    // A buffered write can include bytes from earlier records.
+    fn output_error(&mut self, file: &str) -> io::Result<()> {
+        self.output_failed = true;
+        self.account
+            .note(file, 0, "event output failure, stream incomplete", true)
+    }
+
     fn chunk(
         &mut self,
         sequence: &mut check::Sequence,
@@ -54,7 +63,12 @@ impl Dump {
                             wide(b, start + 16),
                             &tree,
                         ) {
-                            Ok(()) => self.output.write_all(&self.line)?,
+                            Ok(()) => {
+                                if !self.output_failed && self.output.write_all(&self.line).is_err()
+                                {
+                                    self.output_error(file)?;
+                                }
+                            }
                             Err(reason) => failure = Some((start, reason)),
                         }
                     }
@@ -119,6 +133,7 @@ impl Dump {
 
 fn run() -> io::Result<bool> {
     let mut dump = Dump {
+        output_failed: false,
         mode: Format::Json,
         line: Vec::new(),
         account: Account::new(),
@@ -154,12 +169,14 @@ fn run() -> io::Result<bool> {
         found = true;
         options = false;
         dump.file(path)?;
+        if !dump.output_failed && dump.output.flush().is_err() {
+            dump.output_error(path)?;
+        }
     }
     if !found {
         io::stderr().write_all(USAGE.as_bytes())?;
     }
     dump.account.flush()?;
-    dump.output.flush()?;
     Ok(found && !dump.account.damaged)
 }
 
