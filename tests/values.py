@@ -73,6 +73,8 @@ def values():
         if kind != 14:
             node = one(log(kind | 128, value*2), xml=True)[0]
             assert [child.text for child in node] == [expected]*2, kind
+    # The log doesn't say in which code page a machine wrote its ANSI text.
+    assert one(log(2, b'caf\xe9'), 'unknown ANSI code page', note=True)[0]['children'][0]['children'] == ['caf\xe9']
     # A NUL token is a value in its own right, even at the end of CDATA.
     for token in [b'\x08\0\0', b'\x07\x01\0\0\0']:
         event = log(0, b'', token)

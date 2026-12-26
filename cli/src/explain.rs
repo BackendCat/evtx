@@ -32,6 +32,9 @@ pub fn explain(why: &str) -> &'static str {
             "a character that XML can't hold: its name stands there, as in [U+0001]. JSON has it as it is"
         }
         "unpaired surrogate" => "unpaired UTF-16 surrogate. U+FFFD stands for it",
+        "unknown ANSI code page" => {
+            "text in an old code page. It is read as Windows-1252: Russian or Chinese letters come out wrong"
+        }
         "invalid SYSTEMTIME" => "invalid date or time. The event shows all eight numbers",
 
         "missing declared chunks" => "the file is shorter than its header says: the end is missing",

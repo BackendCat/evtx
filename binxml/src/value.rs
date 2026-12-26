@@ -80,6 +80,10 @@ fn ansi(bytes: &[u8], at: usize, marks: &mut Marks) -> Read<String> {
         if control(code) {
             marks.control.get_or_insert((at + i, "illegal XML character"));
         }
+        // The log doesn't name the code page of the machine that wrote it.
+        if b >= 128 {
+            marks.repair.get_or_insert((at + i, "unknown ANSI code page"));
+        }
         text.push(char::from_u32(code).ok_or((at + i, "bad ANSI byte"))?);
     }
     Ok(text)
