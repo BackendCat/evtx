@@ -127,7 +127,7 @@ The last line of `--flat` counts the events. [Without it](docs/json.md#end-of-a-
 | Status | Meaning |
 |---|---|
 | 0 | No damage was found. **That is no proof that nobody touched the log.** |
-| 1 | Damage. Events can be missing or changed. What could be read was written. |
+| 1 | Damage or omitted events. For flat limits try `--jsonl`. |
 | 2 | Read, write or usage error. |
 
 Edits can leave no trace. Compare with protected backups or forwarded events.
