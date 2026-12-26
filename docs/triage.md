@@ -64,7 +64,7 @@ publish them as logs of normal use. Of 1884 files 546 have events.
 | `xml_gaps` without `gaps` | An export with a filter: it gives new header numbers, and the events keep theirs. 251 of 610 public samples, most of them of attacks, are so. In a file that is said to come straight from `winevt\Logs`, ask how it was made. |
 | `slack` | Windows reuses blocks without wiping them. |
 | "copied while the log was open" | A copy of a running Windows. |
-| `104` | Somebody cleared a log, and `clear_targets` names which. |
+| `104` | A log was cleared. A null `clear_targets` entry leaves its name unknown. |
 
 ## What an edit leaves
 
