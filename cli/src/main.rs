@@ -12,11 +12,12 @@ use render::Format;
 use std::collections::VecDeque;
 use std::sync::{Mutex, mpsc};
 use std::thread;
+use std::time::Instant;
 
 use account::Level::{Damage, Failure};
 use account::{Account, Listing};
 use std::fs::{self, File};
-use std::io::{self, BufWriter, Read, Stdout, Write};
+use std::io::{self, BufWriter, IsTerminal, Read, Stdout, Write};
 
 pub const VERSION: &str = "0.2.0";
 
@@ -58,6 +59,7 @@ struct Dump {
     output_failed: bool,
     options: batch::Options,
     carve: bool,
+    progress: Option<Instant>,
     line: Vec<u8>,
 }
 
@@ -228,6 +230,12 @@ impl Dump {
                 self.chunk(&mut sequence, path, base, b, batch)?;
             }
             base += used as u64;
+            if let Some(last) = &mut self.progress {
+                if last.elapsed().as_secs() >= 2 {
+                    let _ = writeln!(io::stderr(), "evtx: file {}, read {} of {} bytes", self.account.logs.len(), base, size);
+                    *last = Instant::now();
+                }
+            }
             if used != request {
                 break;
             }
@@ -377,6 +385,7 @@ fn run() -> io::Result<u8> {
             mode: Format::Json, summary: false, recover: false, source: None,
         },
         carve: false,
+        progress: None,
         line: Vec::new(),
         account: Account::new(),
         output: BufWriter::new(io::stdout()),
@@ -434,6 +443,10 @@ fn run() -> io::Result<u8> {
     }
     if given.is_empty() {
         return refuse("");
+    }
+    // Never mix progress into an account or redirected diagnostics.
+    if dump.account.listing == Listing::Off && io::stderr().is_terminal() {
+        dump.progress = Some(Instant::now());
     }
     for (path, problem) in &found.files {
         if let Some(why) = problem {
