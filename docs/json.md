@@ -121,7 +121,7 @@ Both JSON views preserve controls in values. For example, byte 1 in a
 text becomes `\u0001` and decodes back to the original character. XML 1.0
 cannot represent U+0000 through U+001F except tab, LF and CR, or U+FFFE and
 U+FFFF. Only `--xml` substitutes names such as `[U+0001]` and `[U+FFFF]`.
-A control alone never drops an event. Size limits still apply after escaping.
+A name requiring escapes costs the XML event. Use `--jsonl`.
 DEL, C1 controls and selected direction or line controls use escapes such
 as `\u009B` and `&#x9B;`. Decoding can put controls back on your terminal.
 
@@ -154,11 +154,10 @@ Look for `"partial":true` in a tree, `"__partial":"true"` in flat JSON or
 `<!-- partial -->` before XML. Match the file and record offset to the account.
 It names one reason. A damaged tail takes precedence over a value repair.
 
-- An XML substitution above is a note. A broken UTF-16 pair becomes U+FFFD,
-  and `[invalid SYSTEMTIME ...]` shows all eight words of a bad date. Those
-  repairs and an unknown ANSI code page are notes.
-- A recovered fragment can have `[missing]` for lost data. A complete event
-  can have unexpected bytes behind it. Both count as damage.
+- Check `kind` and `damage`. XML substitutions, U+FFFD for broken UTF-16, bad dates
+  (`[invalid SYSTEMTIME ...]`) and uncertain ANSI text can be notes. Repairs
+  in covered records count as damage.
+- Lost data (`[missing]`) and unexpected trailing bytes count as damage.
 
 A marker can also occur literally. Keep the original file.
 
@@ -206,7 +205,7 @@ A log is a header of 4 KiB and then blocks of 64 KiB, which Windows calls chunks
 | `records after a closed header` | There are more events than the file header has counted, and it says that the log was closed. |
 | `last record offset`, `last record ID`, `last record in empty chunk`, `inconsistent number and ID ranges` | The events of a block are not those that its header names. |
 | `record data CRC` | The checksum over live records failed. Decoding still runs. |
-| `chunk header CRC`, `chunk header size`, `file CRC`, `header sizes or version`, `inconsistent chunk numbers`, `CRC flags disagree` | A header is wrong, or contradicts another. |
+| `chunk header CRC`, `chunk header size`, `file CRC`, `header sizes or version`, `inconsistent chunk numbers`, `CRC flags disagree` | Header mismatch. Inconsistent chunk numbers can be notes under a dirty header. |
 | `record size`, `record size copy`, `record signature`, `short record`, `gap after torn frame` | A framing fault or an uncertain range beside it. |
 | `chunk signature`, `free space offset` | A whole block could not be read. |
 | `declared chunk is empty` | A block that should hold events is zero. |
@@ -227,7 +226,7 @@ Any other reason on an event is a place where [its encoding](binxml.md) breaks a
 `truncated field`, `unbound namespace prefix`, `unexpected BinXML token`, `unknown entity`, `unknown span`, `unknown substitution type`, `unknown value type`,
 `unsized literal`, `wrong scalar width`, `XML name hash`.
 
-**Notes.** No event is missing by these alone.
+**Notes.** Check `damage` even for these reasons.
 
 | `reason` | What it means |
 |---|---|
