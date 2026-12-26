@@ -15,6 +15,11 @@ enum Scope {
     Nested,
 }
 
+// Public logs have at most 285 fields and names of 124 bytes. Every field repeats
+// its path, so a log with small records and long paths could fill a disk.
+const FIELDS: usize = 1024;
+const PATH: usize = 1024;
+
 struct Flat<'a> {
     out: &'a mut Vec<u8>,
     // Each key, and the number where the search for its next free suffix
@@ -49,7 +54,7 @@ fn system_key(key: &str) -> bool {
 
 impl Flat<'_> {
     fn field(&mut self, key: &str, value: &str, numeric: bool) -> Status {
-        if self.keys.len() >= 1024 || key.len() > 4096 {
+        if self.keys.len() >= FIELDS || key.len() > PATH {
             return Err("flat field limit");
         }
         let mut name = key.to_string();
@@ -112,7 +117,7 @@ impl Flat<'_> {
     }
 
     fn element(&mut self, item: &Element, path: &str, scope: Scope) -> Status {
-        if path.len() > 4096 {
+        if path.len() > PATH {
             return Err("flat field path limit");
         }
         let system = matches!(scope, Scope::Header);

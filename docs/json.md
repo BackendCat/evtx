@@ -151,7 +151,7 @@ A log is a header of 4 KiB and then blocks of 64 KiB, which Windows calls chunks
 | `file signature` | This is no `.evtx` file, or its beginning was overwritten. Blocks are read all the same. |
 | `output limit` | An event of more than 8 MiB was left out. |
 | `expansion budget`, `expansion budget of the chunk` | Events that unpack to far more than real ones do were left out. |
-| `flat field limit`, `flat field path limit` | Flat output allows 1024 fields including metadata and 4096 bytes per path or key before adding a duplicate suffix. Try `--jsonl`. |
+| `flat field limit`, `flat field path limit` | Flat output allows 1024 fields including metadata and 1024 bytes per path or key before adding a duplicate suffix. Try `--jsonl`. |
 
 Any other reason on an event is a place where [its encoding](binxml.md) breaks a rule, and the event is left out. These include `attribute list size`,
 `bad ANSI byte`, `binary array without item lengths`, `dependency index`, `duplicate expanded attribute`, `duplicate or excess attribute`, `element size`,
