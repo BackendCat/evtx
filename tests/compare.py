@@ -136,6 +136,8 @@ def main():
     parser.add_argument('--reference')
     parser.add_argument('--reader')
     parser.add_argument("--resume", action="store_true")
+    parser.add_argument('--differences', choices=['rust', 'windows', 'python'],
+                        help='write differing keys after newline folding to stderr')
     args = parser.parse_args()
     args.cache.mkdir(exist_ok=True)
     totals = Counter()
@@ -154,6 +156,19 @@ def main():
             for label, rows in json.loads(cache.read_text()).items():
                 other = index(rows)
                 shared = ours.keys() & other.keys()
+                if label == args.differences:
+                    for key in sorted(ours.keys() | other.keys()):
+                        if key not in ours:
+                            why = 'missing'
+                        elif key not in other:
+                            why = 'extra'
+                        elif other[key] is None:
+                            why = 'invalid reference XML'
+                        elif ours[key][1] != other[key][1]:
+                            why = 'tree'
+                        else:
+                            continue
+                        print(path.name, *key, why, file=sys.stderr)
                 counts[label + '_only'] = len(other) - len(shared)
                 counts['extra_vs_' + label] = len(ours) - len(shared)
                 counts[label + '_shared'] = len(shared)
