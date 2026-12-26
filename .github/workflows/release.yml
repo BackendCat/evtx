@@ -50,17 +50,5 @@ jobs:
         run: |
           # The tag can have moved since this run began.
           [ "$(gh api "repos/$GH_REPO/commits/$GITHUB_REF_NAME" --jq .sha)" = "$GITHUB_SHA" ]
-          cat > notes.md <<EOF
-          Read a copy of a Windows event log on x86-64 Linux. Run
-          \`evtx Logs\` for a summary and \`evtx --account Logs\` for the byte ranges.
-          Damage gives status 1. An argument or I/O error gives status 2.
-          A clean result cannot establish authenticity.
-
-          The archive contains the static executable, documentation and licenses.
-          Check the SHA-256 and verify the build with
-          \`gh attestation verify *.tar.gz --repo $GH_REPO\` in a clean directory.
-
-          [Examples and limits](https://github.com/$GH_REPO/blob/$GITHUB_SHA/README.md)
-          EOF
           gh release create "$GITHUB_REF_NAME" --draft --verify-tag \
-            --title "${GITHUB_REPOSITORY#*/} ${GITHUB_REF_NAME#v}" --notes-file notes.md ./*.tar.gz ./*.sha256
+            --title "${GITHUB_REPOSITORY#*/} ${GITHUB_REF_NAME#v}" --notes "Built from $GITHUB_SHA." ./*.tar.gz ./*.sha256
