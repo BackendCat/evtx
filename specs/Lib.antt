@@ -6,6 +6,7 @@ from native.Nat use le_refl, add-zero, add-lt-add_of_le_of_lt
 from native.Bool use eqb
 from std.Bool use Bool, cond, false, true
 from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌, ◌≢◌
 from std.Path use refl, ◌≡◌
 
 abbrev pub Span : Type 0
@@ -160,13 +161,57 @@ Metadata xs end = (length xs ≡ 65536) × (word xs 40 ≡ 128)
     (bit_not 32 (feed (feed 0xffffffff (take 120 xs)) (drop 128 (take 512 xs))) ≡ word xs 124)
     × (bit_not 32 (feed 0xffffffff (drop 512 (take end xs))) ≡ word xs 52))
 
+abbrev pub MetadataFault : List ℕ → ℕ → ℕ → Type 0
+MetadataFault xs end tag =
+    ((tag ≡ 2) ⊎ (tag ≡ 9) ⊎ (tag ≡ 12) ⊎ (tag ≡ 13) ⊎ (tag ≡ 14)) ×
+    (tag ≡ 9 → length xs ≢ 65536) ×
+    (tag ≡ 12 → word xs 40 ≢ 128) ×
+    (tag ≡ 13 → (bit_and (get_or xs 120 0) 4 ≡ 0)
+        × (bit_not 32 (feed (feed 0xffffffff (take 120 xs)) (drop 128 (take 512 xs))) ≢ word xs 124)) ×
+    (tag ≡ 14 → (bit_and (get_or xs 120 0) 4 ≡ 0)
+        × (bit_not 32 (feed 0xffffffff (drop 512 (take end xs))) ≢ word xs 52))
+
+-- What each label of a chunk's span says about the bytes. Codes from 9
+-- are refusals, and each of them needs its fault to be there.
+abbrev pub Fault : List ℕ → ℕ → ℕ → Type 0
+Fault xs start tag =
+    (tag ≡ 9 → length xs ≢ 65536) ×
+    (tag ≡ 10 → (start ≡ 0) × ((word xs 0 ≢ 0x43666c45) ⊎ (word xs 4 ≢ 0x006b6e68))) ×
+    (tag ≡ 11 → (word xs 48 < 512) ⊎ (65536 < word xs 48)) ×
+    ((tag ≡ 12) ⊎ (tag ≡ 13) ⊎ (tag ≡ 14) → (start ≡ 0) × MetadataFault xs (word xs 48) tag) ×
+    (tag ≡ 15 → (word xs (start + 4) < 28) ⊎ (word xs 48 < start + word xs (start + 4))
+        ⊎ (length xs < start + word xs (start + 4))) ×
+    (tag ≡ 16 → word xs start ≢ 10794) ×
+    (tag ≡ 17 → word xs (start + word xs (start + 4) - 4) ≢ word xs (start + 4)) ×
+    (tag ≡ 19 → (word xs 48 < start + 28) ⊎ (length xs < start + 28))
+
+-- The bytes behind the free offset hold no record of the log. Nothing in
+-- front of it may be called unused.
+abbrev pub Unused : List ℕ → ℕ → ℕ → Type 0
+Unused xs start end = (512 ≤ word xs 48) × (word xs 48 ≤ start) × (end ≡ length xs)
+
+abbrev pub Label : ℕ → Type 0
+Label tag = (2 ≤ tag) × (tag ≤ 19) × ((tag ≤ 4) ⊎ (9 ≤ tag))
+
 abbrev pub Sound : List ℕ → ℕ → ℕ → ℕ → Type 0
 Sound xs start end tag =
     (tag ≡ 3 → Framed xs start end) ×
-    (tag ≡ 4 → (end ≡ length xs) × (is_zero (drop start xs) ≡ true)) ×
+    (tag ≡ 4 → (end ≡ length xs) × (is_zero (drop start xs) ≡ true)
+        × ((start ≡ 0) ⊎ (word xs 48 ≤ start))) ×
     (tag ≡ 2 → (start ≡ 0) × (end ≡ 512) × (word xs 0 ≡ 0x43666c45)
         × (word xs 4 ≡ 0x006b6e68) × (512 ≤ word xs 48) × (word xs 48 ≤ length xs)
-        × Metadata xs (word xs 48))
+        × Metadata xs (word xs 48)) ×
+    (tag ≡ 18 → Unused xs start end × (is_zero (drop start xs) ≡ false)) ×
+    Fault xs start tag × Label tag
+
+-- The other direction: a record that is framed as it should be, and ends
+-- in front of the free offset of a whole chunk, is never refused.
+pub kept : (xs : List ℕ) (start end tag stop : ℕ) → Sound xs start end tag
+    → length xs ≡ 65536 → word xs 48 ≤ 65536 → 512 ≤ start
+    → Framed xs start stop → stop ≤ word xs 48 → (tag ≡ 3) × (end ≡ stop)
+kept xs start end tag stop sound whole free after framed inside =
+  let is : tag ≡ 3 = grind in
+  (is, grind (sound.0 is))
 
 abbrev pub Checked : List ℕ → List Span → Type 0
 Checked xs [] = Unit
@@ -177,9 +222,20 @@ pub classify : (xs : List ℕ) (a b k : ℕ) (ss : List Span) → Checked xs ss 
 classify xs a b k [] ok step = (step, tt)
 classify xs a b k (s ∷ ss) ok step = (ok.0, classify xs a b k ss ok.1 step)
 
+abbrev pub FileFault : List ℕ → ℕ → Type 0
+FileFault xs tag =
+    ((tag ≡ 1) ⊎ (tag ≡ 5) ⊎ (tag ≡ 6) ⊎ (tag ≡ 7) ⊎ (tag ≡ 8) ⊎ (tag ≡ 20)) ×
+    (tag ≡ 5 → length xs ≢ 4096) ×
+    (tag ≡ 6 → (word xs 0 ≢ 0x46666c45) ⊎ (word xs 4 ≢ 0x00656c69)) ×
+    (tag ≡ 7 → (word xs 32 ≢ 128) ⊎ (get_or xs 40 0 ≢ 0) ⊎ (get_or xs 41 0 ≢ 16)
+        ⊎ (word xs 36 < 0x30001) ⊎ (0x30002 < word xs 36)) ×
+    (tag ≡ 8 → (bit_and (get_or xs 120 0) 4 ≡ 0)
+        × (bit_not 32 (feed 0xffffffff (take 120 xs)) ≢ word xs 124)) ×
+    (tag ≡ 20 → is_zero (drop 128 xs) ≡ false)
+
 abbrev pub Header : List ℕ → List Span → Type 0
 Header xs [] = length xs ≡ 0
-Header xs (s ∷ rest) = (rest ≡ []) × (s.2 ≡ 1 → FileOk xs)
+Header xs (s ∷ rest) = (rest ≡ []) × (s.2 ≡ 1 → FileOk xs) × FileFault xs s.2
 
 pub byte_at : (xs : List ℕ) (i : ℕ) → i < length xs → get_elem? xs i ≡ some (get_or xs i 0)
 byte_at xs i bound = get_elem?-eq-get_or xs 0 bound

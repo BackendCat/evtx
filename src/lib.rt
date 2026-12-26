@@ -104,7 +104,8 @@ fn zero(bytes: &[u8]) -> bool
 }
 
 pub fn file_header(bytes: &[u8]) -> u8
-    ensures { result ≡ 1 → specs.FileOk bytes.now }
+    ensures ok { result ≡ 1 → specs.FileOk bytes.now }
+    ensures fault { specs.FileFault bytes.now result }
 {
     if bytes.len() != 4096 {
         return SHORT_FILE;
@@ -131,7 +132,7 @@ pub fn file_header(bytes: &[u8]) -> u8
 fn metadata(bytes: &[u8], end: usize) -> u8
     requires { (512 ≤ end) × (end ≤ length bytes.now) }
     ensures ok { result ≡ 2 → specs.Metadata bytes.now end }
-    ensures tag { (result ≡ 3 → ⊥) × (result ≡ 4 → ⊥) }
+    ensures fault { specs.MetadataFault bytes.now end result }
 {
     if word(bytes, 40) != 128 {
         return CHUNK_SHAPE;
@@ -173,7 +174,10 @@ fn suffix(bytes: &[u8], at: usize, end: usize) -> usize
 }
 
 fn frame(bytes: &[u8], at: usize, end: usize) -> (usize, u8)
-    requires { (at < end) × (end ≤ length bytes.now) }
+    requires {
+        (at < end) × (end ≤ length bytes.now)
+        × ((end ≡ specs.word bytes.now 48) ⊎ (end ≡ length bytes.now))
+    }
     ensures sound { specs.Sound bytes.now at result.0 result.1 }
     ensures progress { (at < result.0) × (result.0 ≤ end) }
 {
