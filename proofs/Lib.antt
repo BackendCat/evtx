@@ -3,8 +3,6 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 
 from Rattle.core.specs.Lemmas.Auto use auto
 from Rattle.evtx.specs use feed_empty, feed_next, extend
-
-
 from Rattle.evtx.specs use octet
 from Rattle.evtx.crate.needs use octet-returns-goal
 

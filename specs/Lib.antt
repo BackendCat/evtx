@@ -1,6 +1,6 @@
 from Prim.Native.Nat use bit_and, bit_xor, ℕ, ◌<◌, ◌/◌
 from native.Bool use eqb
-from std.Bool use cond
+from std.Bool use Bool, cond, false, true
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Path use refl, ◌≡◌
 
@@ -45,3 +45,7 @@ feed_empty s = refl
 pub feed_next : (s x : ℕ) (xs : List ℕ) → feed s (x ∷ xs) ≡ feed (octet s x) xs
 unfolding feed
 feed_next s x xs = refl
+
+abbrev pub is_zero : List ℕ → Bool
+is_zero [] = true
+is_zero (x ∷ xs) = cond (eqb x 0) (is_zero xs) false

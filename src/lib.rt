@@ -53,10 +53,12 @@ pub const PADDING: u8 = 20;
 fn word(bytes: &[u8], i: usize) -> u32
     requires { i + 4 ≤ length bytes.now }
 {
-    u32::from_le_bytes([bytes[i], bytes[i+1], bytes[i+2], bytes[i+3]])
+    u32::from_le_bytes([bytes[i], bytes[i + 1], bytes[i + 2], bytes[i + 3]])
 }
 
-fn zero(bytes: &[u8]) -> bool {
+fn zero(bytes: &[u8]) -> bool
+    ensures { result ≡ specs.is_zero bytes.now }
+{
     for &x in bytes {
         if x != 0 {
             return false;
@@ -181,4 +183,29 @@ pub fn chunk(bytes: &[u8]) -> Vec<(usize, usize, u8)>
         at = next;
     }
     spans
+}
+
+pub fn header(bytes: &[u8]) -> Vec<(usize, usize, u8)>
+    ensures { specs.Covers 0 (length bytes.now) result }
+{
+    let mut spans = Vec::new();
+    if bytes.len() != 0 {
+        spans.push((0, bytes.len(), file_header(bytes)));
+    }
+    spans
+}
+
+#[test]
+fn crc_vector()
+    panics_only_if { ⊤ }
+{
+    assert!(!feed(0xffffffff, b"123456789") == 0xcbf43926);
+}
+
+#[test]
+fn cut_inside_header()
+    panics_only_if { ⊤ }
+{
+    assert!(file_header(b"ElfFile\0") == SHORT_FILE);
+    assert!(chunk(b"ElfChnk\0").len() == 1);
 }
