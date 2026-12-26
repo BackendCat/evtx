@@ -1,7 +1,6 @@
 # evtx
 
-Read Windows event logs on Linux. Start with `evtx --summary Logs` for one
-row per file. Use `--account-json` to trace a finding to its bytes.
+Read Windows event logs on Linux, and see what is damaged, hidden or missing in them.
 
 [![proved build](https://github.com/BackendCat/evtx/actions/workflows/proved.yml/badge.svg)](https://github.com/BackendCat/evtx/actions/workflows/proved.yml)
 [![platform: x86-64 Linux](https://img.shields.io/badge/platform-x86--64%20Linux-e9a93c)](#install)
@@ -9,9 +8,8 @@ row per file. Use `--account-json` to trace a finding to its bytes.
 
 ## Example
 
-Fox-IT removed an event and fixed the checksums. It still shows up at byte 74288.
-Its fields match the earlier copy. Look for `__hidden`.
-The record that covers it has unexplained bytes and carries `__partial`.
+Fox-IT removed an event from the first log and repaired the checksums, as `eventlogedit` does.
+The event is still there, at byte 74288.
 
 <!-- script -->
 ```bash
@@ -42,6 +40,8 @@ Notes:
 
 The events, one JSON object on each line:
   evtx --flat FILE...
+Missing numbers, clock steps and clear notices, one row for each file:
+  evtx --summary FILE...
 What each byte is, on stderr. Look for DAMAGE:
   evtx --account FILE...
 ```
@@ -67,7 +67,13 @@ evtx --flat post-Security.evtx 2> summary.txt |
 ```
 <!-- status 1 -->
 
-Event 4616 says that the clock was changed. `pre-Security.evtx` still has it in its place.
+Event 4616 says that the clock was changed. `pre-Security.evtx`, copied before, still has it in its place.
+
+## Are events missing?
+
+`evtx --summary Logs` gives one row for each file: jumps in the record numbers, steps of the clock, clear notices, and
+the first and last number and time. Read [what healthy and edited logs show](docs/triage.md) before you draw a
+conclusion. In 200 of 546 healthy logs the clock goes back at least once. An edit done well leaves nothing to see.
 
 ## Install
 
@@ -89,15 +95,15 @@ Work on a copy of `C:\Windows\System32\winevt\Logs`. Write elsewhere. Redirectin
 | Command | What you get |
 |---|---|
 | `evtx Logs` | Number of events, times (UTC) and damage. Reads every `.evtx` file, also in folders below. |
-| `evtx --summary Logs` | Record gaps, clock reversals, clear notices and time bounds. [Reading the table](docs/triage.md). |
-| `evtx --recover --flat Logs` | Include slack. Old copies can belong to other logs. |
+| `evtx --summary Logs` | One row per file, for a first look at gaps, clock and clear notices. |
+| `evtx --recover --flat Logs` | Also old records in unused space, with `__source` `slack`. They are usual, and can be copies or of other logs. |
 | `evtx --carve --flat cut.bin` | Search for chunks without a file header. |
 | `evtx --flat Logs` | One JSON object per event, for `jq` and rules. |
 | `evtx --json Logs` | The same as a tree, in order. |
 | `evtx --xml Logs` | One XML document per line. |
 | `evtx --account Logs` | What each byte of each file is, on stderr. `--account-json` is for programs. |
 
-`hidden` means outside the record chain. `partial` means damaged or repaired. [Both can apply](docs/json.md).
+`__hidden` marks an event found inside another one, `__partial` a damaged or repaired one. [Both can apply](docs/json.md#origin-and-completeness).
 
 Run rules with [sigma-hits](https://github.com/BackendCat/sigma-hits).
 
@@ -132,9 +138,9 @@ the CLI checks on file offsets, decoding and output.
 
 ## Limits
 
-- On one Linux builder the overview of a 4 GB log made by repeating a Security log block took 18 seconds and 6 MiB of memory. JSON Lines took 19 seconds and 13 MiB with output discarded.
+- A 4 GB log, made by repeating one block of a Security log, took 10 to 16 seconds on a busy laptop in every mode, and at most 15 MiB of memory.
 - No live logs, no old `.evt` files, no message texts.
-- An attacker's log can fill your disk. In our tests 1 MiB made 1 GB of output, in up to 4 seconds. Set limits. Memory stayed under 100 MB.
+- An attacker's log can fill your disk: the output can be hundreds of times larger than the log. [Set limits](SECURITY.md).
 - An event of more than 8 MiB is left out and reported.
 - Rattle is a research preview. Nobody has audited this program.
 

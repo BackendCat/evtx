@@ -2,14 +2,17 @@
 
 ## 0.2.0 - 2026-12-26
 
-- Check `hidden` and `partial` separately. A whole covered record now has
-  `hidden` alone. Flat fields have the `__` prefix. The byte account uses
+- **Changed:** an event found inside another one is `hidden`. It is `partial` only
+  if it is damaged or repaired. A filter that looked for `partial` alone misses
+  it now. Use sigma-hits 0.2 or later with this version. Flat fields have the `__` prefix. The byte account uses
   `record` for these events and still reports damage. See [migration notes](docs/json.md#origin-and-completeness).
-- `--recover` reads candidates in slack. `--carve` scans for chunks without a
+- `--recover` reads old records in unused space and gives them `source` `slack`.
+  They are usual, so they are neither hidden nor damage. `--carve` scans for chunks without a
   file header. `source` also identifies chunks beyond the declared count.
   `--json` is an alias for `--jsonl`.
-- `--summary` reports record gaps, time reversals, clear notices and their
-  targets per file. See [how to interpret each column](docs/triage.md).
+- `--summary` writes one row per file: record gaps, clock steps, clear notices
+  and the first and last number and time. See
+  [what healthy and edited logs show](docs/triage.md).
 - Check recovery bounds and slack partitions in the proved build.
 - Reduce memory for the overview, stop early on a closed pipe unless an
   account still needs the input and show progress on slow terminal reads.

@@ -4,37 +4,89 @@ Work on a copy. Save the table outside the evidence folder.
 
 ```sh
 evtx --summary Logs > logs.tsv
+column -t -s "$(printf '\t')" logs.tsv | less -S
 ```
 
 Standard output has a header and one tab-separated row per input file in
-reading order, including failures. A folder selects `.evtx` recursively,
+reading order, including failures. Standard error says in words what is
+damaged and why a file was not read. A folder selects `.evtx` recursively,
 ignoring case. Links to files can lead outside the folder. Links to
-subfolders are skipped. Ask for `--account-json` to put the byte account on
-standard error instead of terminal progress and folder notes.
+subfolders are skipped. With `--account-json` standard error has the byte
+account instead. Take columns by name, since later versions can add some.
+
+**No column is a verdict.** Healthy logs have some of these signs, and an
+edited log can have none. Read [healthy logs](#what-healthy-logs-show) and
+[edited logs](#what-an-edit-leaves) before you write a row into a report.
 
 | Column | How to read it |
 |---|---|
-| `status` | 0 means no damage detected, 1 damage or raw scan, 2 failure. Check the command status too, especially after an output error. |
-| `events`, `hidden`, `partial` | Decoded events in the JSON tree view and two subsets that can overlap. |
-| `gaps` | Number of forward jumps greater than one in record header IDs. A jump from 7 to 10 counts once. |
-| `resets` | Equal or decreasing header IDs. |
-| `xml_gaps` | Forward jumps in consecutive available System EventRecordID fields. A filtered export can have these with continuous header IDs. |
-| `back` | Times earlier than the previous available time. A small reversal can reflect buffering or clock adjustment. |
+| `status` | 0 means no damage detected, 1 damage or raw scan, 2 failure. In a row with 2 the zeros mean nothing. Check the command status too, especially after an output error. |
+| `events`, `partial` | Decoded events, and how many of them are damaged or repaired. With `--recover` both count slack too. |
+| `hidden` | Events found inside the bytes of another one. |
+| `slack` | Old records in unused space. Without `--recover` they are counted by their frame alone, and many can't be read any more. |
+| `gaps` | Number of forward jumps greater than one in the record headers. A jump from 7 to 10 counts once. |
+| `xml_gaps` | The same in the EventRecordID inside the events. |
+| `resets` | Equal or decreasing numbers in the record headers. |
+| `back` | Times earlier than the previous available time. |
+| `back_max`, `back_at` | The largest of these steps in seconds, and the UTC time from which the clock went back. |
 | `1102`, `104` | Clear notices from Microsoft-Windows-Eventlog in Security and System respectively. A matching number alone is insufficient. |
 | `untimed` | Events with neither a usable SystemTime nor a usable nonzero record time. |
-| `first_utc`, `last_utc` | First and last available times in log order, or `-`. The ordinary overview instead gives the minimum and maximum. |
+| `first_id`, `last_id` | EventRecordID of the oldest and the newest event in log order, else the number in the record header. |
+| `first_utc`, `last_utc` | First and last available times in log order, or `-`. After a clock step the last can be before the first. The ordinary overview instead gives the minimum and maximum. |
 | `clear_targets` | JSON array of up to eight distinct named channels in encounter order. Security is implied by 1102. A 104 can name another channel in UserData. `null` flags unknown, partial, over 256 bytes or additional targets. |
 | `file` | Path, JSON quoted if it contains spaces, control characters or other special bytes. |
 
-After the first four columns, measurements use decoded events in the chain,
-including partial events and extra chunks. A hidden event can reuse a live
-ID. Counting it would manufacture a reset. After one recognized circular
+From `gaps` on, measurements use decoded events in the chain, including
+partial events and extra chunks. A hidden event can reuse a live
+number, and counting it would make up a reset. After one recognized circular
 wrap the oldest run comes first. Read raw scans in physical order. A jump
 between raw chunks can just mean two different logs. Missing or unreadable
 records can affect the counts. An absent XML ID breaks that comparison.
 UTC times use System/TimeCreated/@SystemTime, then the record header. The
 comparison accepts a timestamp shaped like `2026-12-26T08:00:00.1234567Z`
 with optional fraction and Z. It checks shape, without validating the date.
+
+## What healthy logs show
+
+We ran this over the six Windows sets of [evtx-baseline v0.8.5](https://github.com/NextronSystems/evtx-baseline/releases/tag/v0.8.5)
+that hold one computer each: Windows 7, 10 and 11, Server 2022, one as a domain controller and one on Azure. Its authors
+publish them as logs of normal use. Of 1884 files 546 have events.
+
+- None has `status` 1, `hidden`, `gaps`, `xml_gaps` or `resets`. One of these in a file straight from a computer needs an explanation.
+- **200 of the 546 have `back`**, up to 53 times in one log. In 194 the largest step is over a minute, mostly hours.
+- 20 begin above number 1. One Security log has a 1102, and three System logs have a 104.
+
+| You see | Usual cause |
+|---|---|
+| `back_max` of hours, at about the same `back_at` in many logs | The computer's clock was set. Setup does this once on a new Windows. System has it as event 1 of Kernel-General, Security as 4616. One log that has such a step alone needs a look. |
+| `back` with a `back_max` under a minute | A service reported late, or the clock was synchronized, also after sleep. |
+| `first_id` above 1 | The log was full, and new events replaced the oldest. Or they were removed. |
+| `xml_gaps` without `gaps` | An export with a filter: it gives new header numbers, and the events keep theirs. 251 of 610 public samples, most of them of attacks, are so. In a file that is said to come straight from `winevt\Logs`, ask how it was made. |
+| `slack` | Windows reuses blocks without wiping them. |
+| "copied while the log was open" | A copy of a running Windows. |
+| `104` | Somebody cleared a log, and `clear_targets` names which. |
+
+## What an edit leaves
+
+`tests/edits.py` edits one public log of 2261 events and
+repairs all checksums. A tool that does this well leaves no damage.
+
+| Edit | Record numbers after it | `status` | What the row shows |
+|---|---|---|---|
+| One event covered by the one before it, as `eventlogedit` does | as they were | 1 | `hidden` 1, `gaps` 1, `xml_gaps` 1 |
+| | new in the headers | 1 | `hidden` 1, `xml_gaps` 1 |
+| The same, and its bytes wiped | new everywhere | 1 | Only the status. The account names the place. |
+| Three events at the end of a block, or a whole block, removed | as they were | 1 | `gaps` 1, `xml_gaps` 1 |
+| | new in the headers | **0** | `xml_gaps` 1 |
+| | new everywhere | **0** | **Nothing** |
+| The first block removed | as they were, or new in the headers | **0** | `first_id` is 92 |
+| | new everywhere | **0** | **Nothing** |
+| The last three events or the last block removed | as they were | **0** | **Nothing**, but for a lower `last_id` |
+
+So a clean row can't clear a log. Compare `first_id`, `last_id` and `events`
+with an earlier copy, a backup or forwarded events of the same computer.
+
+## Clear notices
 
 A clear notice is evidence in the file that holds it. Check the channel,
 computer and account in the event. Inspect all notices, including any
@@ -45,13 +97,17 @@ evtx --recover --flat Logs | jq -c '
   select(.Provider_Name == "Microsoft-Windows-Eventlog" and
         ((.Channel == "Security" and .EventID == 1102) or
          (.Channel == "System" and .EventID == 104))) |
-  {__file, __offset, __hidden, __partial, Computer, Channel, EventID,
+  {__file, __offset, __source, __partial, Computer, Channel, EventID,
    target: .["UserData.LogFileCleared.Channel"]}'
 ```
 
-Check both exit codes. Gaps, clear notices and clock changes can occur
-without structural damage. An edited log can have none of these signs.
-Compare with forwarded events from the same computer.
+Check both exit codes. To see between which numbers a log jumps:
+
+```sh
+evtx --flat LOG | jq -rn '
+  foreach (inputs | select(.__file and .__hidden == null) | .EventRecordID | tonumber?) as $n
+    ({}; {old: .new, new: $n}; select(.old and .new > .old + 1) | "\(.old) \(.new)")'
+```
 
 ## Recovery
 
@@ -69,8 +125,12 @@ evtx --carve --recover --json cut.bin > cut.jsonl
 - `--recover` also looks through nonzero slack for a signature and matching
   sizes inside one chunk. The first matching frame takes precedence. A
   fragment without a matching frame can remain unused bytes. A frame
-  without a readable event has an unreadable span and raises status 1.
-  Only a surviving tree is emitted. Reused templates can be misleading.
+  without a readable event has an unreadable span. That is usual in old
+  bytes and raises no status. Only a surviving tree is emitted. Reused
+  templates can be misleading.
+- An event from slack is no removed event by itself. It can be a copy of a
+  live one, older than the first live one, or of another log. First look
+  for its number and time among the live events of the same channel.
 - `--carve` searches at any alignment for `ElfChnk` followed by NUL, header
   size 128 and free offset 512 through 65536. A match takes the next
   65536 bytes or the remaining input on a cut. An earlier false match can
@@ -78,10 +138,11 @@ evtx --carve --recover --json cut.bin > cut.jsonl
   fragment search. Status is at least 1 even if every chunk looks sound.
   Pass disk extracts as explicit files regardless of their extension.
 
-Keep [both marks and the source](json.md#origin-and-completeness). With
-[sigma-hits](https://github.com/BackendCat/sigma-hits) 0.1.0, use
-`--windows --json` to retain `__hidden` in a matching event. Its partial
-count alone cannot tell you whether the hit came from outside the chain.
+Keep [both marks and the source](json.md#origin-and-completeness).
+[sigma-hits](https://github.com/BackendCat/sigma-hits) from 0.2 marks a hit
+on a hidden event. 0.1.0 knows only `__partial`, and a keyword rule there can
+hit a word in `__source`. A hit on an event from slack has no mark in its
+text report. Use `--windows --json` and look for `__source`.
 
 ## Other readers
 

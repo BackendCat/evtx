@@ -62,8 +62,9 @@ charge in the right place. Only the CLI joins these parts and handles files.
 | A second read sees the current copy. Reading leaves input bytes and names alone. Repeated arguments repeat output. | tests | `tests/lifetime.py` `history` |
 | Damage gives status 1. Argument and I/O errors take precedence with 2. A full event sink can leave a complete account and incomplete output. | tests | `tests/io_errors.py` `invoke`, `tests/screen.py` `folders` |
 | The overview reports an event count and time range when times are available, and flags damage near the affected file. | tests | `tests/readme.py`, `tests/screen.py` `folders` |
-| Hidden and partial are independent. A repaired hidden event has both. | tests | `tests/triage.py`, `tests/streams.py` |
-| A summary includes failed paths and counts forward jumps, clock reversals and provider-specific clear notices. | tests | `tests/triage.py` |
+| Hidden and partial are independent. A repaired hidden event has both. An event from slack is never called hidden, and slack that can't be read is no damage. | tests | `tests/triage.py`, `tests/streams.py` |
+| A summary includes failed paths, counts forward jumps, clock reversals and provider-specific clear notices, and gives the largest reversal and the first and last number. | tests | `tests/triage.py` |
+| Of thirteen edits of a healthy log with repaired checksums, the summary shows [those that the table names](triage.md#what-an-edit-leaves). Four leave nothing but a smaller last number. | tests | `tests/edits.py` |
 | Offsets beyond 4 GiB survive in JSON. | tests | `tests/hostile.py` `four_gigabytes` with a sufficient file size limit |
 
 Flat event metadata comes from the CLI. It prefixes log keys starting with
@@ -81,6 +82,6 @@ what was emitted. An unreadable event can give status 1 and a correct count.
 ## What we do not promise
 
 - Status 0 is no proof that nobody touched the log. Whoever can write the file can remove an event and repair the rest. Compare with an independent copy or forwarded events.
-- Recovery is incomplete. Keep the input and check the [account](json.md). Try `evtx_dump --recover-records` for unused space and `evtx_dump --messages` for provider text.
+- Recovery is incomplete. Keep the input and check the [account](json.md). Compare `--recover` with `evtx_dump --recover-records` for unused space, and see `evtx_dump --messages` for provider text.
 - The [offline profile](binxml.md) can disagree with Windows. Check important values against Windows and the original bytes. Overview times use the first 19 characters of a timestamp of the expected shape, with the record header as fallback. They are not date validation.
 - Memory, time and total output can run out. Limit resources and keep partial results separate. A marker can occur literally in the input. Prefer JSON when XML would change a value.
