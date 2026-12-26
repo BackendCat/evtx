@@ -144,6 +144,7 @@ Decoding values, joining blocks, files and statuses are tested, not proved. [Eac
 
 ## Limits
 
+- On one Linux builder the overview of a 4 GB log made by repeating a Security log block took 18 seconds and 6 MiB of memory. JSON Lines took 19 seconds and 13 MiB with output discarded.
 - No live logs, no old `.evt` files, no message texts.
 - An attacker's log can fill your disk: in our tests 1 MiB made 1 GB of output, in up to 4 seconds. Set limits. Memory stayed under 100 MB.
 - An event of more than 8 MiB is left out and reported.

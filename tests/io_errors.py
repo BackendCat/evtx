@@ -76,6 +76,7 @@ with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as ch
     assert b'__file' in child.stdout.readline()
     child.stdout.close()
     assert child.wait(timeout=10) == 2
+    assert child.stderr.read() == b''  # A pager stopped early.
 with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as child:
     assert b'__file' in child.stdout.readline()
     child.kill()

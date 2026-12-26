@@ -63,7 +63,12 @@ impl Dump {
 
     // Losing the event sink must not truncate an independent account.
     // A buffered write can include bytes from earlier records.
-    fn output_error(&mut self, file: &str) -> io::Result<()> {
+    fn output_error(&mut self, file: &str, error: io::Error) -> io::Result<()> {
+        // A pager may quit after one line of a multi-GB log. Only a separate
+        // account still needs the rest. Drop the bounded work queue otherwise.
+        if self.account.listing == Listing::Off {
+            return Err(error);
+        }
         self.output_failed = true;
         self.account
             .note(file, 0, "event output failure, stream incomplete", Failure)
@@ -116,10 +121,10 @@ impl Dump {
                     let event =
                         batch::decode(self.mode, file, base, b, &mut readers, span, &mut self.line);
                     next = event.hidden;
-                    if self.wanted()
-                        && self.output.write_all(&self.line[..event.length]).is_err()
-                    {
-                        self.output_error(file)?;
+                    if self.wanted() {
+                        if let Err(error) = self.output.write_all(&self.line[..event.length]) {
+                            self.output_error(file, error)?;
+                        }
                     }
                     self.publish(file, base, b, event)?;
                 }
@@ -128,8 +133,10 @@ impl Dump {
             let mut pos = 0;
             for event in batch.events {
                 let end = pos + event.length;
-                if self.wanted() && self.output.write_all(&batch.bytes[pos..end]).is_err() {
-                    self.output_error(file)?;
+                if self.wanted() {
+                    if let Err(error) = self.output.write_all(&batch.bytes[pos..end]) {
+                        self.output_error(file, error)?;
+                    }
                 }
                 self.publish(file, base, b, event)?;
                 pos = end;
@@ -253,13 +260,14 @@ impl Dump {
             return self.read(path, size, &mut input, None, 0);
         }
         let mode = self.mode;
+        let emit = self.wanted();
         let (tx, rx) = mpsc::channel();
         let jobs = Mutex::new(rx);
         thread::scope(|scope| {
             let mut workers = 0;
             for _ in 0..lanes {
                 if thread::Builder::new()
-                    .spawn_scoped(scope, || batch::worker(mode, path, &jobs))
+                    .spawn_scoped(scope, || batch::worker(mode, path, &jobs, emit))
                     .is_err()
                 {
                     break;
@@ -346,24 +354,29 @@ fn run() -> io::Result<u8> {
             dump.account.note(path, 0, why, Failure)?;
             continue;
         }
-        // Without a listing nobody reads on when the events can't be written.
-        if dump.output_failed && dump.account.listing == Listing::Off {
-            break;
-        }
-        dump.file(path)?;
-        if dump.wanted() && dump.output.flush().is_err() {
-            dump.output_error(path)?;
+        let result = dump.file(path).and_then(|()| {
+            if dump.wanted() {
+                if let Err(error) = dump.output.flush() {
+                    dump.output_error(path, error)?;
+                }
+            }
+            Ok(())
+        });
+        if let Err(error) = result {
+            if !dump.events || dump.account.listing != Listing::Off {
+                return Err(error);
+            }
+            if error.kind() != io::ErrorKind::BrokenPipe {
+                dump.account.say(b"evtx: the output broke off: not all events were written\n")?;
+                dump.account.flush()?;
+            }
+            return Ok(2);
         }
     }
     let logs = &dump.account.logs;
     if dump.events {
         if dump.account.listing == Listing::Off {
-            let text = if dump.output_failed {
-                // Also when `head` or a pager has seen enough.
-                "evtx: the output broke off: not all events were written\n".to_string()
-            } else {
-                overview::digest(logs, &found)
-            };
+            let text = overview::digest(logs, &found);
             dump.account.say(text.as_bytes())?;
         }
     } else {
