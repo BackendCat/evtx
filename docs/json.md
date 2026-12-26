@@ -91,7 +91,7 @@ from an incomplete stream.
 | Boolean | `true` or `false`. Nonstandard values can make a whole array numeric. |
 | Bytes | Hex, capitals, as `01FE`. |
 | UTF-16 text | Scalars drop one trailing zero. Internal zeros remain. |
-| ANSI text | Windows-1252. Bytes above 127 mark `unknown ANSI code page`. Match the source encoding. For GBK try `evtx_dump --ansi-codec gbk FILE`. |
+| ANSI text | Windows-1252. Bytes above 127 mark `unknown ANSI code page`. Match the source encoding. Try `evtx_dump --ansi-codec gbk FILE` for GBK or `evtx_dump --ansi-codec windows-1251 FILE` for Windows-1251. |
 | Array | Empty supplies NULL. Substitutions in one element produce combinations. |
 | Embedded XML | Elements, if the log has it as binary XML. Text, if it has it as text. |
 | Empty text | `""`. |
