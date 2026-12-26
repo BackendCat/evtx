@@ -182,7 +182,7 @@ if their names would coincide. With an account, stderr has no summary.
 | `zero` | Only zero bytes. A separate error can report a missing chunk. |
 | `unused` | Nonzero slack after the declared end of live data. |
 | `unreadable` | Everything else. |
-| `info`, `error` | No range, but a fact about the file, `at` a byte. |
+| `info`, `error` | No range. Output failure can omit `file` and `at`. |
 
 `"damage":true` stands on each line that makes the status 1. An `error` without it means that the program could not do its work, and makes the status 2.
 
@@ -194,7 +194,7 @@ A log is a header of 4 KiB and then blocks of 64 KiB, which Windows calls chunks
 
 | `reason` | What it means |
 |---|---|
-| `bytes after end token` | Hidden bytes behind an event, inside its record. `eventlogedit` and tools like it leave this. |
+| `bytes after end token` | Extra bytes. After a nested end they can prevent decoding. |
 | `event hidden behind another` | An event in those bytes, or inside the record of a broken event. It was read, and is in the output. |
 | `raw chunk scan` | Scanning without file-level context. |
 | `outside chunk` | Bytes skipped in a raw scan. |
