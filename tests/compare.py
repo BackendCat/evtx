@@ -21,12 +21,47 @@ def tree(node):
     return [node.tag, sorted(node.items()), children]
 
 
+def fingerprint(value):
+    return hashlib.sha256(value.encode()).hexdigest()
+
+
+def fields(root):
+    system = root.find('{*}System')
+    if system is None:
+        return None
+    keys = ['EventID', 'EventRecordID', 'Channel', 'Computer']
+    values = [system.findtext('{*}' + name) for name in keys]
+    provider = system.find('{*}Provider')
+    values.append(provider.get('Name') if provider is not None else None)
+    values.extend((data.get('Name'), data.text) for data in root.findall('{*}EventData/{*}Data'))
+    return values
+
+
 def digest(xml):
     try:
-        value = tree(ET.fromstring(xml))
+        root = ET.fromstring(xml)
+        value = json.dumps(tree(root))
     except (ET.ParseError, ValueError):
         return None
-    return hashlib.sha256(json.dumps(value).encode()).hexdigest()
+    # A separate comparison models XML 1.0 newline normalization.
+    for node in root.iter():
+        if node.text:
+            node.text = node.text.replace('\r\n', '\n').replace('\r', '\n')
+        if node.tail:
+            node.tail = node.tail.replace('\r\n', '\n').replace('\r', '\n')
+    return [fingerprint(value), fingerprint(json.dumps(tree(root))),
+            fingerprint(json.dumps(fields(root)))]
+
+
+def windows(samples):
+    selected = {}
+    for name in ('types.evtx.jsonl', 'samples.jsonl'):
+        for line in (samples / 'windows' / name).read_bytes().splitlines():
+            item = json.loads(line)
+            if item.get('xml') and item.get('record_id') is not None:
+                path = item.get('sample', 'windows/types.evtx')
+                selected.setdefault(path, []).append((int(item['record_id']),digest(item['xml'])))
+    return selected
 
 
 def rust(binary, path):
@@ -77,7 +112,7 @@ def local(binary, path):
         if span['kind'] == 'record':
             ids.append(int(span['id']))
     assert end == path.stat().st_size
-    assert child.returncode in (0, 1)
+    assert child.returncode == int(any(r['kind'] in ('error','unreadable') for r in rows))
     for key, line in zip(ids, output.splitlines(), strict=True):
         fingerprint = digest(line)
         assert fingerprint, (path, key)
@@ -103,10 +138,14 @@ def main():
     args = parser.parse_args()
     args.cache.mkdir(exist_ok=True)
     totals = Counter()
+    golden = windows(args.samples)
     for path in sorted(args.samples.rglob('*.evtx')):
         cache = args.cache / (path.name + '.json')
         if args.reference and not (args.resume and cache.exists()):
             refs = dict(rust=list(rust(args.reference, path)), python=list(python(path)))
+            ref = golden.get(path.relative_to(args.samples).as_posix())
+            if ref:
+                refs['windows'] = ref
             cache.write_text(json.dumps(refs))
         if args.reader:
             ours = index(local(args.reader, path))
@@ -117,7 +156,8 @@ def main():
                 counts[label + '_only'] = len(other) - len(shared)
                 counts['extra_vs_' + label] = len(ours) - len(shared)
                 counts[label + '_shared'] = len(shared)
-                counts[label + '_equal'] = sum(ours[k] == other[k] for k in shared)
+                for i, name in enumerate(['equal','folded','fields']):
+                    counts[label + '_' + name] = sum(ours[k][i] == other[k][i] for k in shared if other[k])
                 counts[label + '_invalid_xml'] = sum(v is None for v in other.values())
             totals.update(counts)
             print(path.name, json.dumps(counts), flush=True)
