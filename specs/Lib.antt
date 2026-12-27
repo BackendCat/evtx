@@ -182,7 +182,8 @@ Fault xs start tag =
     (tag ≡ 15 → (word xs (start + 4) < 28) ⊎ (word xs 48 < start + word xs (start + 4))
         ⊎ (length xs < start + word xs (start + 4))) ×
     (tag ≡ 16 → word xs start ≢ 10794) ×
-    (tag ≡ 17 → word xs (start + word xs (start + 4) - 4) ≢ word xs (start + 4)) ×
+    (tag ≡ 17 → (28 ≤ word xs (start + 4)) × (start + word xs (start + 4) ≤ length xs)
+        × (word xs (start + word xs (start + 4) - 4) ≢ word xs (start + 4))) ×
     (tag ≡ 19 → (word xs 48 < start + 28) ⊎ (length xs < start + 28))
 
 -- The bytes behind the free offset hold no record of the log. Nothing in
@@ -276,3 +277,8 @@ chunk_crc_size xs end fault = grind
 
 events_crc_range : (xs : List ℕ) (end : ℕ) → MetadataFault xs end 14 → (512 ≤ end) × (end ≤ length xs)
 events_crc_range xs end fault = grind
+
+-- Comparing the two lengths requires the whole trailing word.
+size_copy_range : (xs : List ℕ) (start : ℕ) → Fault xs start 17 →
+    (28 ≤ word xs (start + 4)) × (start + word xs (start + 4) ≤ length xs)
+size_copy_range xs start fault = grind
