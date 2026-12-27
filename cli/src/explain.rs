@@ -99,7 +99,7 @@ pub fn explain(why: &str) -> &'static str {
         "expected a regular file" => "neither a file nor a folder",
         "path is not UTF-8" => "a name that isn't UTF-8 was skipped",
         "incomplete read" => "reading broke off",
-        "unexpected data or read error after file size" => "the file grew while it was read",
+        "unexpected data or read error after file size" => "the file grew or the final read failed",
         "event output failure, stream incomplete" => "the events could not be written",
         "no .evtx file in folder" => "no file here ends in .evtx",
         "account does not cover the file" => "a fault of this program: please report it",

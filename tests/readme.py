@@ -48,6 +48,11 @@ if r'\"reason\":\"output failure\"' in (root / 'cli/src/main.rs').read_text():
 listed = set(re.findall(r'`([A-Za-z.][\w.\-]*(?: [\w.\-,]+)+)`', texts['docs/json.md'][texts['docs/json.md'].index('## Reasons'):]))
 assert code == listed, (code - listed, listed - code)
 
+# The final read can return either data or an error, in both reader modes.
+explanations = (root / 'cli/src/explain.rs').read_text()
+message = re.search(r'"unexpected data or read error after file size" =>\s*"([^"]*)"', explanations)[1]
+assert 'grew' in message and 'read failed' in message, message
+
 assert re.findall(r'tag = "v([\d.]+)"', texts['docs/library.md']) == [version]
 if len(sys.argv) > 1:
     program, examples = Path(sys.argv[1]).resolve(), Path(sys.argv[2]).resolve()
