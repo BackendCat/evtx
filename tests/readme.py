@@ -17,19 +17,21 @@ import tempfile
 root = Path(__file__).resolve().parents[1]
 readme = (root / 'README.md').read_text()
 texts = {name: (root / name).read_text() for name in
-         ['README.md', 'CHANGELOG.md', 'CONTRIBUTING.md', 'SECURITY.md', 'docs/guarantees.md', 'docs/json.md', 'docs/design.md', 'docs/triage.md', 'docs/stable.md', 'docs/library.md', 'docs/binxml.md', 'THIRD_PARTY.md']}
+         ['README.md', 'CHANGELOG.md', 'CONTRIBUTING.md', 'SECURITY.md', 'docs/guarantees.md', 'docs/json.md', 'docs/design.md', 'docs/triage.md', 'docs/stable.md', 'docs/library.md', 'docs/portable.md', 'docs/binxml.md', 'THIRD_PARTY.md']}
 
 usage = re.search(r'const USAGE: &str = "(.*?)";', (root / 'cli/src/main.rs').read_text(), re.DOTALL)[1]
+option_name = re.compile(r'(?<![\w-])--[a-z][a-z0-9-]*')
+options = set(option_name.findall(usage))
 assert len(readme.split()) <= 900
 for name, text in texts.items():
     for link in re.findall(r'\]\(([^ )]+)\)', text):
         if '://' not in link and not link.startswith('#'):
             assert (root / name).parent.joinpath(link.split('#')[0]).is_file(), (name, link)
     assert text.isascii(), (name, [c for c in text if not c.isascii()][:5])
-    for call in re.findall(r'^\s*(?:\$ |`)?(evtx .*)$', text, re.MULTILINE):
+    for call in re.findall(r'^\s*(?:\$ |`)?((?:\./)?evtx .*)$', text, re.MULTILINE):
         call = re.split(r'`|\| ', call)[0]
-        for option in re.findall(r'(?<![\w-])--[a-z][a-z-]*', call):
-            assert option in usage, (name, option)
+        for option in option_name.findall(call):
+            assert option in options, (name, option)
 version = re.search(r'version = "(.*)"', (root / 'MODULE.bazel').read_text())[1]
 assert f'VERSION: &str = "{version}"' in (root / 'cli/src/main.rs').read_text()
 assert f'## {version} ' in texts['CHANGELOG.md'] and f'v{version}/evtx-{version}-linux' in readme
