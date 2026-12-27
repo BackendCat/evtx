@@ -181,6 +181,25 @@ assert row['gaps'] == '1'
 _, account = run('--summary', '--account-json', path, status=1)
 assert any(r.get('reason') == 'broken circular sequence' and r['at'] == '135184'
            for r in map(json.loads, account))
+# Adjacent text nodes form one scalar. A duplicate or nested element does not.
+def split(text):
+    return b''.join(map(literal, text))
+
+
+for channel, number, expected in [('Security', '1102', 'Security'), ('System', '104', 'Other')]:
+    fields = [('Provider', [('Name', 'Microsoft-Windows-Eventlog')], b''),
+              ('EventID', [], split(number)), ('EventRecordID', [], split('740'))]
+    plain = ('Channel', [], split(channel))
+    for channels, valid in [([plain], True), ([plain, plain], False),
+                            ([('Channel', [], [plain])], False)]:
+        payload = [('System', [], fields + channels),
+                   ('UserData', [], [('LogFileCleared', [], [('Channel', [], split('Other'))])])]
+        row = summary(log(14, b'', nodes(fx.NAME + 21, payload)))
+        assert row['first_id'] == '740'
+        assert row[number] == str(int(valid))
+        assert json.loads(row['clear_targets']) == ([expected] if valid else [])
+
+
 for channel, number, provider, n in [('Security', '1102', 'Eventlog', '1'),
                                      ('Security', '01102', 'EventLog', '1'),
                                      ('System', '00104', 'Eventlog', '1'),

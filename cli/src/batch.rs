@@ -131,13 +131,15 @@ pub fn candidate(b: &[u8], from: usize, end: usize, strict: bool) -> Option<usiz
     })
 }
 
-fn text<'a>(parent: &'a binxml::Element, name: &str) -> Option<&'a str> {
+fn text(parent: &binxml::Element, name: &str) -> Option<String> {
     let children = named(parent, name);
     let [element] = children.as_slice() else { return None };
-    match element.children.as_slice() {
-        [binxml::Node::Text(value)] => Some(value.as_str()),
-        _ => None,
+    let mut text = String::new();
+    for child in &element.children {
+        let binxml::Node::Text(value) = child else { return None };
+        text.push_str(value);
     }
+    Some(text)
 }
 
 // Numbers are provider-specific. In System, event 104 may name a different
@@ -152,7 +154,7 @@ fn details(root: &binxml::Element) -> (u16, Option<u64>) {
         return (0, id);
     }
     let number = text(system, "EventID").and_then(|s| s.parse::<u16>().ok());
-    let clear = match (text(system, "Channel"), number) {
+    let clear = match (text(system, "Channel").as_deref(), number) {
         (Some("Security"), Some(1102)) => 1102,
         (Some("System"), Some(104)) => 104,
         _ => 0,
@@ -171,7 +173,7 @@ fn target(root: &binxml::Element, clear: u16) -> Option<String> {
         let [notice] = notices.as_slice() else { return None };
         let channel = text(notice, "Channel")?;
         if (1..=256).contains(&channel.len()) && channel != "[missing]" {
-            return Some(channel.to_string());
+            return Some(channel);
         }
     }
     None
