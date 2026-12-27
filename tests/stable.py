@@ -112,10 +112,10 @@ if __name__ == "__main__" and len(sys.argv) > 1:
                     line[:-1] + ',"EventID":NaN}',
                     line[:-1] + ',"Other":7}',
                     line[:-1] + ',"EventID":65536}',
-                    line.replace('{"__file"', '{"__end":"evtx","__file"'),
+                    line[:-1] + ',"__end":"evtx"}',
                     line.replace('{"__file"', '{"__file":"duplicate","__file"'),
-                    line.replace('{"__file"', '{"__source":"covered","__file"'),
-                    line.replace('{"__file"', '{"__hidden":"true","__file"')]:
+                    line[:-1] + ',"__source":"covered"}',
+                    line[:-1] + ',"__hidden":"true"}']:
         try:
             read_flat(good.replace(line, damaged), 0)
         except ValueError:
