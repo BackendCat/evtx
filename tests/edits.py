@@ -85,6 +85,7 @@ def row(log):
     run = subprocess.run([program, '--summary', 'edited.evtx'], capture_output=True, text=True, timeout=30)
     names, values = (line.split('\t') for line in run.stdout.splitlines())
     table = dict(zip(names, values, strict=True))
+    assert run.returncode == int(table['status'])
     return {name: int(table[name]) for name in
             ('status', 'events', 'hidden', 'gaps', 'xml_gaps', 'resets', 'first_id', 'last_id')}
 
@@ -97,8 +98,9 @@ def edited(change, numbers=None):
     return row(log)
 
 
-def differs(change, numbers=None):
+def differs(change, numbers=None, *, gone=0):
     after = edited(change, numbers)
+    assert after['events'] == total - gone, after
     return {name: value for name, value in after.items() if value != healthy[name] and name != 'events'}
 
 
@@ -109,22 +111,22 @@ assert healthy == {'status': 0, 'events': total, 'hidden': 0, 'gaps': 0, 'xml_ga
 one = lambda log: cover(log[1], 5)
 assert differs(one) == {'status': 1, 'hidden': 1, 'gaps': 1, 'xml_gaps': 1}
 assert differs(one, 'headers') == {'status': 1, 'hidden': 1, 'xml_gaps': 1}
-assert differs(lambda log: cover(log[1], 5, zero=True), 'all') == {'status': 1, 'last_id': total - 1}
+assert differs(lambda log: cover(log[1], 5, zero=True), 'all', gone=1) == {'status': 1, 'last_id': total - 1}
 for change, gone in ((lambda log: cut(log[1], 3), 3), (lambda log: log.pop(2), len(records(blocks()[2])))):
-    assert differs(change) == {'status': 1, 'gaps': 1, 'xml_gaps': 1}
-    assert differs(change, 'headers') == {'xml_gaps': 1}
-    assert differs(change, 'all') == {'last_id': total - gone}
+    assert differs(change, gone=gone) == {'status': 1, 'gaps': 1, 'xml_gaps': 1}
+    assert differs(change, 'headers', gone=gone) == {'xml_gaps': 1}
+    assert differs(change, 'all', gone=gone) == {'last_id': total - gone}
 start = len(records(blocks()[0]))
-assert differs(lambda log: log.pop(0)) == {'first_id': start + 1}
-assert differs(lambda log: log.pop(0), 'headers') == {'first_id': start + 1}
-assert differs(lambda log: log.pop(0), 'all') == {'last_id': total - start}
+assert differs(lambda log: log.pop(0), gone=start) == {'first_id': start + 1}
+assert differs(lambda log: log.pop(0), 'headers', gone=start) == {'first_id': start + 1}
+assert differs(lambda log: log.pop(0), 'all', gone=start) == {'last_id': total - start}
 end = len(records(blocks()[-1]))
-assert differs(lambda log: cut(log[-1], 3)) == {'last_id': total - 3}
+assert differs(lambda log: cut(log[-1], 3), gone=3) == {'last_id': total - 3}
 # If their bytes stay, --recover finds them, with numbers above the last one.
-assert differs(lambda log: cut(log[-1], 3, wipe=False)) == {'last_id': total - 3}
+assert differs(lambda log: cut(log[-1], 3, wipe=False), gone=3) == {'last_id': total - 3}
 run = subprocess.run([program, '--recover', '--flat', 'edited.evtx'], capture_output=True, text=True, timeout=30)
 later = [event for event in map(json.loads, run.stdout.splitlines()[:-1]) if int(event['EventRecordID']) > total - 3]
 assert [(event['EventRecordID'], event['__source']) for event in later] == [
     (str(number), 'slack') for number in range(total - 2, total + 1)]
-assert differs(lambda log: log.pop()) == {'last_id': total - end}
-print(f'14 edits of a log with {total} events, {start} of them in the first block and {end} in the last')
+assert differs(lambda log: log.pop(), gone=end) == {'last_id': total - end}
+print(f'15 edits of a log with {total} events, {start} of them in the first block and {end} in the last')
