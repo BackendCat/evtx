@@ -26,6 +26,10 @@ def rows(p):
 assert b'usage' in invoke('--help', status=0).stdout
 assert b'usage' in invoke('--unknown').stderr
 assert b'usage' in invoke().stderr
+# Test failed output before other errors that share the same exit status.
+with open('/dev/full', 'wb') as full:
+    p = subprocess.run([binary, '--summary', '--', sample], stdout=full, stderr=subprocess.PIPE, timeout=10)
+    assert p.returncode == 2, 'summary output failure'
 assert rows(invoke('--account-json', b'\xff'))[0]['reason'] == 'path is not UTF-8'
 args = ['--account-json', '--']
 p = invoke('--jsonl', *args, 'missing.evtx', '/dev/null', sample)
@@ -38,7 +42,6 @@ with open('/dev/full', 'wb') as full:
     p = invoke('--flat', '--', sample, out=full)
     assert b'not all events were written' in p.stderr and p.stderr.count(b'\n') == 1
     invoke('--', sample, out=full)
-    invoke('--summary', '--', sample, out=full)
     invoke('--summary', '--account-json', '--', sample, err=full)
     invoke(*args, sample, err=full)
     for count in (1, 40):
@@ -53,7 +56,8 @@ print('I/O failure and argument checks passed')
 def completed(paths, status, count):
     p = invoke('--flat', '--account-json', '--', *paths, status=status)
     lines = p.stdout.splitlines(keepends=True)
-    assert lines.pop() == (f'{{"__end":"evtx","records":{count},"status":{status}}}\n').encode()
+    expected = (f'{{"__end":"evtx","records":{count},"status":{status}}}\n').encode()
+    assert lines.pop() == expected, f'trailer for {count} records with status {status}'
     assert len(lines) == count and all('__end' not in json.loads(line) for line in lines)
     assert len([x for x in rows(p) if x['kind'] in ('record', 'partial')]) == count
 

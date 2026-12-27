@@ -46,7 +46,7 @@ FAULTS = [
     ('the terminal filter grows a line past its limit', 'cli/src/batch.rs',
      'line.len() > render::LIMIT', 'false', CLI, 'values.py'),
     ('an output failure looks like success', 'cli/src/main.rs',
-     'let status = if dump.account.failed ||', 'let status = if false ||', CLI, 'io_errors.py'),
+     'let status = if dump.account.failed ||', 'let status = if false ||', CLI, 'io_errors.py:summary output failure'),
     ('a folder scan skips a file named .evtx', 'cli/src/files.rs',
      '.file_name()', '.extension()', CLI, 'screen.py'),
     ('hidden bytes behind an event are not told', 'binxml/src/decode.rs',
@@ -86,9 +86,9 @@ FAULTS = [
     ('a log can supply the end marker', 'cli/src/flat.rs',
      '        if key.starts_with("__") {', '        if key.starts_with("___") {', CLI, 'projection.py'),
     ('the trailer omits a record', 'cli/src/main.rs',
-     'records, status);', 'records.saturating_sub(1), status);', CLI, 'io_errors.py'),
+     'records, status);', 'records.saturating_sub(1), status);', CLI, 'io_errors.py:trailer for 4 records with status 0'),
     ('the trailer hides damage', 'cli/src/main.rs',
-     'records, status);', 'records, 0);', CLI, 'io_errors.py'),
+     'records, status);', 'records, 0);', CLI, 'io_errors.py:trailer for 0 records with status 1'),
     ('a hidden event that ends with its record is missed', 'cli/src/batch.rs',
      'framing::recovery(b, at, end, strict) != at',
      'framing::recovery(b, at, end, strict) < end && framing::recovery(b, at, end, strict) != at', CLI, 'removed.py'),
@@ -179,7 +179,7 @@ def main(samples, *names):
         sys.exit(f'unknown faults: {sorted(unknown)}')
     if changed.stdout:
         sys.exit('this checkout has changes. The faults go into its files, so take a clean one')
-    baseline(samples, {test for name, _, _, _, label, test in FAULTS
+    baseline(samples, {test.partition(':')[0] for name, _, _, _, label, test in FAULTS
                        if label == CLI and (not names or name in names)})
     missed = 0
     for name, file, old, new, label, expected in FAULTS:
@@ -199,8 +199,10 @@ def main(samples, *names):
         elif code != 0:
             found, how = False, 'does not build, so it shows nothing:\n' + said[-1500:]
         else:
-            run = run_test(expected, samples)
-            found = run.returncode != 0 and 'AssertionError' in run.stderr
+            test, _, check = expected.partition(':')
+            run = run_test(test, samples)
+            failures = [line for line in run.stderr.splitlines() if line.startswith('AssertionError')]
+            found = run.returncode == 1 and any(not check or line == 'AssertionError: ' + check for line in failures)
             how = f'found by {expected}' if found else 'NOT FOUND\n' + run.stderr[-800:]
         missed += not found
         print(f'{name}: {how}', flush=True)
