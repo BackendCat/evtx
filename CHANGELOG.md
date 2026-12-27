@@ -8,6 +8,8 @@ instead of writing invalid XML. Use JSON to retain those records.
 
 Folder scans now include files named exactly `.evtx` in any letter case.
 Previously, a scan could skip such a file and report no damage.
+A skipped link to a folder now gives status 2, including in the last
+line of flat output. Name the folder directly to read it.
 
 ## 1.0.0 - 2026-12-26
 

@@ -235,7 +235,7 @@ fn folders(text: &mut String, found: &Found) {
     }
     if found.ignored > 0 {
         let links = count(found.ignored, "link to a folder was", "links to folders were");
-        text.push_str(&format!("  {} not followed\n", links));
+        text.push_str(&format!("  Scan incomplete. {} not followed\n", links));
     }
 }
 
@@ -301,7 +301,7 @@ fn state(text: &mut String, logs: &[Log], found: &Found) {
             count(damaged, "file", "files")
         ));
         sentences(text, logs, Level::Damage);
-    } else if failed == 0 {
+    } else if failed == 0 && found.ignored == 0 {
         text.push_str("\nNo damage detected. This is no proof that nobody touched the logs: ");
         text.push_str("an edit can leave no trace.\n");
     }

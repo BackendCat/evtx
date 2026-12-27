@@ -23,8 +23,9 @@ pub const VERSION: &str = "1.0.1";
 
 const USAGE: &str = "usage: evtx [OPTION...] FILE|FOLDER...
 
-Reads Windows event logs (.evtx). In a folder it takes every .evtx file, also
-in folders below. Without an option it says what is there and what is damaged.
+Reads Windows event logs (.evtx). It reads .evtx files in subfolders too.
+Links to folders found inside a folder are skipped (status 2). To read a linked
+folder, name it directly. Without options it shows counts and damage.
 
   --summary        one tab-separated row per file: gaps, clock steps, clear notices
   --recover        also decode old records in unused space
@@ -503,7 +504,7 @@ fn run() -> io::Result<u8> {
         }
     }
     dump.account.flush()?;
-    let status = if dump.account.failed {
+    let status = if dump.account.failed || found.ignored > 0 {
         2
     } else {
         dump.account.damaged as u8

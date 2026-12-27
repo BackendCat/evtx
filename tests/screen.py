@@ -35,11 +35,18 @@ def folders():
     (top / 'below' / 'B.EVTX').write_bytes(good)
     (top / 'notes.txt').write_text('no log')
     (top / 'below' / 'round').symlink_to('..')
-    screen, account = run('logs')
-    assert '4 events in 2 files' in screen and 'No damage' in screen and not account
+    screen, account = run('logs', status=2)
+    assert '4 events in 2 files' in screen and 'Scan incomplete' in screen and not account
+    assert 'No damage' not in screen
+    out, _ = run('--flat', 'logs', status=2)
+    assert json.loads(out.splitlines()[-1]) == {'__end': 'evtx', 'records': 4, 'status': 2}
+    run('--summary', 'logs', status=2)
+    run('--jsonl', '--account-json', 'logs', status=2)
+    (top / 'below' / 'round').unlink()
+    assert 'proof that nobody touched' in run('logs')[0]
     # A link to a folder is no file with another name.
     assert '1 file was skipped' in screen and '1 link to a folder was not followed' in screen
-    assert 'proof that nobody touched' in screen and 'link and can' not in screen
+    assert 'link and can' not in screen
     assert 'evtx --flat logs\n' in screen
     # The same call without folders, and the events themselves.
     assert len(run('--jsonl', 'logs')[0].splitlines()) == 4
@@ -58,8 +65,13 @@ def folders():
     assert "no file here ends in .evtx" in run('logs/empty', status=2)[0]
     (top / 'folder.evtx').symlink_to('below')
     (top / 'other.evtx').symlink_to('below/B.EVTX')
-    screen, _ = run('logs', status=1)
+    (top / 'below' / 'round').symlink_to('..')
+    screen, _ = run('logs', status=2)
     assert '2 links to folders were not followed' in screen
+    assert 'DAMAGE in 1 file' in screen
+    (top / 'below' / 'round').unlink()
+    assert 'DAMAGE in 1 file' in run(top / 'folder.evtx', status=1)[0]
+    (top / 'folder.evtx').unlink()
     assert '1 file is a link and can lie outside' in screen
     (top / 'gone.evtx').symlink_to('nowhere')
     screen, _ = run('logs', status=2)
