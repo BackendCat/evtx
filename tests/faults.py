@@ -2,7 +2,8 @@
 """Plants faults in the code, one at a time. The proofs have to refuse it, or a test has to find it.
 
 usage: faults.py SAMPLES [NAME...]
-It edits the files of this checkout and puts them back, so it wants a clean one.
+Run faults.py --check to check every replacement without editing or building.
+The full run edits the files of this checkout and puts them back, so it wants a clean one.
 EVTX_BUILD is the command that builds a label (bazel build), and EVTX_LABEL goes
 before the label. EVTX_FETCH is a command that prints the path of the built program.
 """
@@ -45,7 +46,7 @@ FAULTS = [
     ('the terminal filter grows a line past its limit', 'cli/src/batch.rs',
      'line.len() > render::LIMIT', 'false', CLI, 'values.py'),
     ('an output failure looks like success', 'cli/src/main.rs',
-     'let status = if dump.account.failed {', 'let status = if false {', CLI, 'io_errors.py'),
+     'let status = if dump.account.failed ||', 'let status = if false ||', CLI, 'io_errors.py'),
     ('a folder scan skips a file named .evtx', 'cli/src/files.rs',
      '.file_name()', '.extension()', CLI, 'screen.py'),
     ('hidden bytes behind an event are not told', 'binxml/src/decode.rs',
@@ -117,7 +118,7 @@ FAULTS = [
     ('the summary reverses time comparisons', 'cli/src/summary.rs',
      'if b < a {', 'if b > a {', CLI, 'triage.py'),
     ('a clear on another channel is missed', 'cli/src/batch.rs',
-     '(Some("System"), Some("104")) => 104', '(Some("System"), Some("104")) => 0', CLI, 'triage.py'),
+     '(Some("System"), Some(104)) => 104', '(Some("System"), Some(104)) => 0', CLI, 'triage.py'),
     ('old bytes that nobody can read are called damage', 'cli/src/account.rs',
      'let lost = if torn { Level::Info } else', 'let lost = if false { Level::Info } else', CLI, 'triage.py'),
     ('an old record inside an old one is called hidden', 'cli/src/batch.rs',
@@ -189,4 +190,11 @@ def main(samples, *names):
 
 
 if __name__ == '__main__':
+    if sys.argv[1:] == ['--check']:
+        stale = [name for name, file, old, new, _, _ in FAULTS
+                 if old == new or old not in (ROOT / file).read_text()]
+        if stale:
+            sys.exit('Cannot plant these faults: ' + ', '.join(stale))
+        print(f'{len(FAULTS)} fault replacements match the source')
+        sys.exit(0)
     main(str(Path(sys.argv[1]).resolve()), *sys.argv[2:])
