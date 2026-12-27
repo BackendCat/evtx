@@ -44,7 +44,7 @@ for i in range(8):
         code = subprocess.run(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode
         elapsed = (time.monotonic_ns()-start)/1e6
         expected = (None if key.startswith('local') else 3 if key.endswith('with CRC') else 0)
-        assert expected is None and code < 2 or code == expected, (args, code)
+        assert (expected is None and code in (0, 1)) or code == expected, (args, code)
         if i:
             results[key].append(elapsed)
 for key, times in results.items():
