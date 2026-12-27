@@ -66,6 +66,7 @@ pub struct Sequence {
     /// Physical index and last record number of the preceding nonempty chunk.
     previous: Option<(u64, u64)>,
     initial: Option<u64>,
+    unreadable_start: bool,
     /// The last occupied slot can lie beyond a stale count and before unused space.
     dirty_tail: Option<(u64, u64)>,
     /// First and last ID of the block with the highest IDs.
@@ -115,6 +116,12 @@ impl Sequence {
         (((base - 4096) / 65536) >= self.count).then_some("extra")
     }
 
+    // An unreadable slot can hide the records needed to close a dirty ring.
+    fn unreadable_slot(&mut self) {
+        self.unreadable_start |= self.initial.is_none();
+        self.dirty_tail = None;
+    }
+
     // A clean log ends at the declared count. For a dirty log the wrap
     // and the last occupied chunk are known only after reading the file.
     fn close_ring(&self, a: &mut Account, file: &str, tail: Option<(u64, u64)>) -> io::Result<()> {
@@ -138,8 +145,12 @@ impl Sequence {
         let index = if carved { 0 } else { (base - 4096) / 65536 };
         let previous = self.previous.take();
         if b.len() < 512 || &b[..8] != b"ElfChnk\0" {
-            if index < self.count && b.len() == 65536 && spans[0].2 == framing::ZERO {
-                a.note(file, base, "declared chunk is empty", Damage)?;
+            let blank = b.len() == 65536 && spans[0].2 == framing::ZERO;
+            if index < self.count || !blank {
+                self.unreadable_slot();
+                if blank {
+                    a.note(file, base, "declared chunk is empty", Damage)?;
+                }
             }
             return Ok(());
         }
@@ -160,6 +171,7 @@ impl Sequence {
         }
         let free = word(b, 48) as usize;
         if free < 512 || free > b.len() {
+            self.unreadable_slot();
             return Ok(());
         }
         // The primary framing fault has its own span. A corrupt header
@@ -177,6 +189,7 @@ impl Sequence {
         let last = word(b, 44) as usize;
         if free == 512 {
             if last != 0 {
+                self.unreadable_slot();
                 a.note(file, base + 44, "last record in empty chunk", Damage)?;
             } else {
                 // An empty chunk consumes no record numbers.
@@ -264,7 +277,7 @@ impl Sequence {
     /// is behind its records is old. One that is ahead of them has seen
     /// records that are gone.
     pub fn finish(&mut self, a: &mut Account, file: &str) -> io::Result<()> {
-        if self.dirty && self.seams > 0 {
+        if self.dirty && self.seams > 0 && !self.unreadable_start {
             self.close_ring(a, file, self.dirty_tail)?;
         }
         let Some((start, newest)) = self.newest else {

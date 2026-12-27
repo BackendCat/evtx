@@ -141,6 +141,15 @@ def old_header():
         _, account = run('--account', 'round.evtx', status=status)
         assert 'chunk out of sequence' not in account
         assert ('broken circular sequence' in account) == bool(status)
+    # A bad signature can hide the very records that would close the ring.
+    bad = fx.chunk(3)
+    bad[0] = 0
+    pair = fx.chunk(5) + fx.chunk(1)
+    for blocks in (bad + pair, pair + bad, pair + bytes(65536)):
+        data = header(fx.header(3) + blocks, 120, '<I', 1)
+        Path('round.evtx').write_bytes(data)
+        _, account = run('--account', 'round.evtx', status=1)
+        assert 'broken circular sequence' not in account
     twice = header(fx.header(3) + fx.chunk(5) + fx.chunk(3) + fx.chunk(1), 120, '<I', 1)
     Path('twice.evtx').write_bytes(twice)
     assert 'the event numbers jump' in run('twice.evtx', status=1)[0]
