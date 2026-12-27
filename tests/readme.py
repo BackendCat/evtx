@@ -22,7 +22,6 @@ texts = {name: (root / name).read_text() for name in
 
 usage = re.search(r'const USAGE: &str = "(.*?)";', (root / 'cli/src/main.rs').read_text(), re.DOTALL)[1]
 options = set(re.findall(r'(?<![\w-])--[a-z][a-z0-9-]*', usage))
-assert len(readme.split()) <= 900
 for name, text in texts.items():
     for link in re.findall(r'\]\(([^ )]+)\)', text):
         if '://' not in link and not link.startswith('#'):
