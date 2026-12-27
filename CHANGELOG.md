@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.0.1 - Unreleased
+## 1.0.1 - 2026-12-27
 
 The overview and the time range on standard error now use the same
 fallback as the summary. For timestamps with an offset or more than
