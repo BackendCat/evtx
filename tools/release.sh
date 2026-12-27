@@ -2,6 +2,7 @@
 # Usage: tools/release.sh VERSION [PROGRAM]
 # With a program supplied, the caller is responsible for the proved build.
 set -euo pipefail
+unset CDPATH
 
 cd "$(dirname "$0")/.."
 version=$1
