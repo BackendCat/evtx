@@ -166,9 +166,9 @@ MetadataFault xs end tag =
     ((tag ≡ 2) ⊎ (tag ≡ 9) ⊎ (tag ≡ 12) ⊎ (tag ≡ 13) ⊎ (tag ≡ 14)) ×
     (tag ≡ 9 → length xs ≢ 65536) ×
     (tag ≡ 12 → word xs 40 ≢ 128) ×
-    (tag ≡ 13 → (bit_and (get_or xs 120 0) 4 ≡ 0)
+    (tag ≡ 13 → (512 ≤ length xs) × (bit_and (get_or xs 120 0) 4 ≡ 0)
         × (bit_not 32 (feed (feed 0xffffffff (take 120 xs)) (drop 128 (take 512 xs))) ≢ word xs 124)) ×
-    (tag ≡ 14 → (bit_and (get_or xs 120 0) 4 ≡ 0)
+    (tag ≡ 14 → (512 ≤ end) × (end ≤ length xs) × (bit_and (get_or xs 120 0) 4 ≡ 0)
         × (bit_not 32 (feed 0xffffffff (drop 512 (take end xs))) ≢ word xs 52))
 
 -- What each label of a chunk's span says about the bytes. Codes from 9
@@ -229,7 +229,7 @@ FileFault xs tag =
     (tag ≡ 6 → (word xs 0 ≢ 0x46666c45) ⊎ (word xs 4 ≢ 0x00656c69)) ×
     (tag ≡ 7 → (word xs 32 ≢ 128) ⊎ (get_or xs 40 0 ≢ 0) ⊎ (get_or xs 41 0 ≢ 16)
         ⊎ (word xs 36 < 0x30001) ⊎ (0x30002 < word xs 36)) ×
-    (tag ≡ 8 → (bit_and (get_or xs 120 0) 4 ≡ 0)
+    (tag ≡ 8 → (length xs ≡ 4096) × (bit_and (get_or xs 120 0) 4 ≡ 0)
         × (bit_not 32 (feed 0xffffffff (take 120 xs)) ≢ word xs 124)) ×
     (tag ≡ 20 → is_zero (drop 128 xs) ≡ false)
 
@@ -266,3 +266,13 @@ pub recovered_push : (xs : List ℕ) (a b k : ℕ) (ss : List Span)
 recovered_push xs a b k [] ok step = (step, tt)
 recovered_push xs a b k (s ∷ ss) ok step =
   (ok.0, recovered_push xs a b k ss ok.1 step)
+
+-- A caller can rule out a CRC diagnosis when the stored word is missing.
+file_crc_size : (xs : List ℕ) → FileFault xs 8 → length xs ≡ 4096
+file_crc_size xs fault = grind
+
+chunk_crc_size : (xs : List ℕ) (end : ℕ) → MetadataFault xs end 13 → 512 ≤ length xs
+chunk_crc_size xs end fault = grind
+
+events_crc_range : (xs : List ℕ) (end : ℕ) → MetadataFault xs end 14 → (512 ≤ end) × (end ≤ length xs)
+events_crc_range xs end fault = grind
