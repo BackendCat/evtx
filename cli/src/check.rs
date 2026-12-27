@@ -63,7 +63,8 @@ pub struct Sequence {
     last: u64,
     count: u64,
     next_id: u64,
-    previous: Option<u64>,
+    /// Physical index and last record number of the preceding nonempty chunk.
+    previous: Option<(u64, u64)>,
     initial: Option<u64>,
     /// First and last ID of the block with the highest IDs.
     newest: Option<(u64, u64)>,
@@ -110,6 +111,20 @@ impl Sequence {
 
     pub fn source(&self, base: u64) -> Option<&'static str> {
         (((base - 4096) / 65536) >= self.count).then_some("extra")
+    }
+
+    // At the physical end, compare the last and first nonempty chunks.
+    // Report the number field in the chunk that supplied it, even if
+    // the file ends with one or more empty chunks.
+    fn close_ring(&self, a: &mut Account, file: &str, index: u64) -> io::Result<()> {
+        if index + 1 == self.count && (self.seams > 0 || !self.dirty) {
+            if let (Some((last, number)), Some(initial)) = (self.previous, self.initial) {
+                if last >= self.first && number.checked_add(1) != Some(initial) {
+                    a.note(file, 4096 + last * 65536 + 16, "broken circular sequence", Damage)?;
+                }
+            }
+        }
+        Ok(())
     }
 
     pub fn chunk(
@@ -167,6 +182,7 @@ impl Sequence {
             } else {
                 // An empty chunk consumes no record numbers.
                 self.previous = previous;
+                self.close_ring(a, file, index)?;
             }
             return Ok(());
         }
@@ -178,15 +194,15 @@ impl Sequence {
         {
             a.note(file, base + 8, "inconsistent number and ID ranges", Damage)?;
         }
-        if index == 0 {
+        if index < self.first && self.initial.is_none() {
             self.initial = Some(first_num);
         }
         // A log of a fixed size goes round: once in a file, the newest chunk
         // stands before the oldest. A clean header says where.
-        if let Some(n) = previous {
+        if let Some((before, n)) = previous {
             if n.checked_add(1) != Some(first_num) {
                 let round = first_num <= n && self.seams == 0;
-                if round && index == self.first {
+                if round && before < self.first && self.first <= index && index < self.count {
                     self.seams += 1;
                     a.wrap();
                 } else if round && self.dirty {
@@ -198,14 +214,8 @@ impl Sequence {
                 }
             }
         }
-        if index + 1 == self.count
-            && self.first > 0
-            && last_num.checked_add(1) != self.initial
-            && (self.seams > 0 || !self.dirty)
-        {
-            a.note(file, base + 16, "broken circular sequence", Damage)?;
-        }
-        self.previous = Some(last_num);
+        self.previous = Some((index, last_num));
+        self.close_ring(a, file, index)?;
         if self.newest.is_none_or(|(_, newest)| last_id > newest) {
             self.newest = Some((first_id, last_id));
         }

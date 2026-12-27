@@ -168,10 +168,19 @@ pack_into('<Q', header, 24, 5)
 pack_into('<I', header, 124, fx.crc32(header[:120]))
 assert summary(header + fx.chunk() + empty + fx.chunk(3))['gaps'] == '0'
 header = fx.header(4)
-pack_into('<QQQ', header, 8, 2, 1, 7)
+for oldest, order in [(2, (5, 0, 1, 3)), (1, (5, 0, 1, 3)),
+                      (2, (0, 5, 1, 3)), (1, (5, 1, 3, 0)), (3, (1, 3, 5, 0))]:
+    pack_into('<QQQ', header, 8, oldest, oldest-1, 7)
+    pack_into('<I', header, 124, fx.crc32(header[:120]))
+    row = summary(header + b''.join(fx.chunk(n) if n else empty for n in order))
+    assert (row['first_id'], row['last_id'], row['resets']) == ('1', '6', '0')
+pack_into('<QQQ', header, 8, 1, 0, 9)
 pack_into('<I', header, 124, fx.crc32(header[:120]))
-row = summary(header + fx.chunk(5) + empty + fx.chunk() + fx.chunk(3))
-assert (row['first_id'], row['last_id'], row['resets']) == ('1', '6', '0')
+row = summary(header + fx.chunk(7) + fx.chunk() + fx.chunk(3) + empty, status=1)
+assert row['gaps'] == '1'
+_, account = run('--summary', '--account-json', path, status=1)
+assert any(r.get('reason') == 'broken circular sequence' and r['at'] == '135184'
+           for r in map(json.loads, account))
 for channel, number, provider, n in [('Security', '1102', 'Eventlog', '1'),
                                      ('Security', '01102', 'EventLog', '1'),
                                      ('System', '00104', 'Eventlog', '1'),
