@@ -78,6 +78,13 @@ assert b['partial'] is True and 'partial' not in a and 'hidden' not in a and 'hi
 row = summary(data, '--recover')
 assert (row['events'], row['hidden'], row['slack'], row['partial'], row['gaps']) == ('4', '0', '2', '1', '0')
 assert summary(data)['slack'] == '2'
+# Following a suggested command must keep the records just counted.
+for flags, status in [(('--recover',), 0), (('--carve',), 1), (('--carve', '--recover'), 1)]:
+    lines, _ = run(*flags, path, status=status)
+    calls = [line.split()[1:] for line in lines if line.startswith('  evtx ')]
+    assert calls == [[mode, *flags, str(path)] for mode in ('--flat', '--summary', '--account')]
+    flat, _ = run(*calls[0], status=status)
+    assert json.loads(flat[-1])['records'] == (4 if '--recover' in flags else 2)
 # Old bytes that can't be read any more are usual in a healthy log. So is a
 # record inside another one there. Neither is damage, and nothing was hidden.
 outer = bytearray(fx.record(11, b'', 1, bytes(200)))

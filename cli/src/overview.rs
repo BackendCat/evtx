@@ -309,16 +309,25 @@ fn state(text: &mut String, logs: &[Log], found: &Found) {
 }
 
 /// The first screen.
-pub fn screen(logs: &[Log], found: &Found, given: &[String]) -> String {
+pub fn screen(
+    logs: &[Log],
+    found: &Found,
+    given: &[String],
+    carve: bool,
+    recover: bool,
+) -> String {
     let mut text = total(logs);
     text.push('\n');
     table(&mut text, logs);
     state(&mut text, logs, found);
     if !logs.is_empty() {
-        let source = match given {
+        let input = match given {
             [one] => argument(one),
             _ => "FILE...".to_string(),
         };
+        let raw = if carve { "--carve " } else { "" };
+        let old = if recover { "--recover " } else { "" };
+        let source = format!("{}{}{}", raw, old, input);
         text.push_str("\nThe events, one JSON object on each line:\n");
         text.push_str(&format!("  evtx --flat {}\n", source));
         text.push_str("Missing numbers, clock steps and clear notices, one row for each file:\n");

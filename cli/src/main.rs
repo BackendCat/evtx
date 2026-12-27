@@ -504,7 +504,7 @@ fn run() -> io::Result<u8> {
             }
             overview::summary(&mut dump.account.logs)
         } else {
-            overview::screen(logs, &found, &given)
+            overview::screen(logs, &found, &given, dump.carve, dump.options.recover)
         };
         if dump.output.write_all(text.as_bytes()).is_err() || dump.output.flush().is_err() {
             dump.account.failed = true;
