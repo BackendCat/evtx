@@ -133,6 +133,14 @@ def old_header():
             Path('round.evtx').write_bytes(header(data, 120, '<I', 1))
             _, account = run('--account', 'round.evtx', status=status)
             assert ('broken circular sequence' in account) == bool(status)
+    # An unallocated slot beyond the declared count breaks adjacency,
+    # unlike an empty chunk. The last occupied slot can still meet the first.
+    for start, status in [(fx.chunk(), 0), (fx.chunk(7) + fx.chunk(), 0), (fx.chunk(9) + fx.chunk(), 1)]:
+        data = fx.header(1) + start + bytes(65536) + fx.chunk(5)
+        Path('round.evtx').write_bytes(header(data, 120, '<I', 1))
+        _, account = run('--account', 'round.evtx', status=status)
+        assert 'chunk out of sequence' not in account
+        assert ('broken circular sequence' in account) == bool(status)
     twice = header(fx.header(3) + fx.chunk(5) + fx.chunk(3) + fx.chunk(1), 120, '<I', 1)
     Path('twice.evtx').write_bytes(twice)
     assert 'the event numbers jump' in run('twice.evtx', status=1)[0]

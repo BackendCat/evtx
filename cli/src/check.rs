@@ -60,12 +60,14 @@ fn tables(b: &[u8], end: usize) -> Result<(), binxml::Fault> {
 #[derive(Default)]
 pub struct Sequence {
     first: u64,
+    last: u64,
     count: u64,
-    ring_size: u64,
     next_id: u64,
     /// Physical index and last record number of the preceding nonempty chunk.
     previous: Option<(u64, u64)>,
     initial: Option<u64>,
+    /// The last occupied slot can lie beyond a stale count and before unused space.
+    dirty_tail: Option<(u64, u64)>,
     /// First and last ID of the block with the highest IDs.
     newest: Option<(u64, u64)>,
     beyond: bool,
@@ -80,22 +82,19 @@ impl Sequence {
             return Ok(());
         }
         self.first = wide(b, 8);
-        let last = wide(b, 16);
+        self.last = wide(b, 16);
         self.next_id = wide(b, 24);
         self.count = u16::from_le_bytes([b[42], b[43]]) as u64;
         let flags = word(b, 120);
         self.dirty = flags & 1 != 0;
         self.no_crc = flags & 4 != 0;
-        // A dirty header can predate both the wrap and the last few chunks.
-        let physical = (size - 4096) / 65536;
-        self.ring_size = if self.dirty { physical } else { self.count };
-        if self.count > physical {
+        if self.count > (size - 4096) / 65536 {
             a.note(file, 42, "missing declared chunks", Damage)?;
         }
         if self.count > 0
             && (self.first >= self.count
-                || last >= self.count
-                || (last + 1) % self.count != self.first)
+                || self.last >= self.count
+                || (self.last + 1) % self.count != self.first)
         {
             let level = if self.dirty { Info } else { Damage };
             a.note(file, 8, "inconsistent chunk numbers", level)?;
@@ -116,15 +115,12 @@ impl Sequence {
         (((base - 4096) / 65536) >= self.count).then_some("extra")
     }
 
-    // At the physical end, compare the last and first nonempty chunks.
-    // Report the number field in the chunk that supplied it, even if
-    // the file ends with one or more empty chunks.
-    fn close_ring(&self, a: &mut Account, file: &str, index: u64) -> io::Result<()> {
-        if index + 1 == self.ring_size && (self.seams > 0 || !self.dirty) {
-            if let (Some((last, number)), Some(initial)) = (self.previous, self.initial) {
-                if (self.dirty || last >= self.first) && number.checked_add(1) != Some(initial) {
-                    a.note(file, 4096 + last * 65536 + 16, "broken circular sequence", Damage)?;
-                }
+    // A clean log ends at the declared count. For a dirty log the wrap
+    // and the last occupied chunk are known only after reading the file.
+    fn close_ring(&self, a: &mut Account, file: &str, tail: Option<(u64, u64)>) -> io::Result<()> {
+        if let (Some((last, number)), Some(initial)) = (tail, self.initial) {
+            if (self.dirty || last >= self.first) && number.checked_add(1) != Some(initial) {
+                a.note(file, 4096 + last * 65536 + 16, "broken circular sequence", Damage)?;
             }
         }
         Ok(())
@@ -142,14 +138,8 @@ impl Sequence {
         let index = if carved { 0 } else { (base - 4096) / 65536 };
         let previous = self.previous.take();
         if b.len() < 512 || &b[..8] != b"ElfChnk\0" {
-            if b.len() == 65536 && spans[0].2 == framing::ZERO {
-                if index < self.count {
-                    a.note(file, base, "declared chunk is empty", Damage)?;
-                } else if self.dirty {
-                    // Unused space after the log does not extend the sequence.
-                    self.previous = previous;
-                    self.close_ring(a, file, index)?;
-                }
+            if index < self.count && b.len() == 65536 && spans[0].2 == framing::ZERO {
+                a.note(file, base, "declared chunk is empty", Damage)?;
             }
             return Ok(());
         }
@@ -191,7 +181,9 @@ impl Sequence {
             } else {
                 // An empty chunk consumes no record numbers.
                 self.previous = previous;
-                self.close_ring(a, file, index)?;
+                if !self.dirty && index + 1 == self.count {
+                    self.close_ring(a, file, self.previous)?;
+                }
             }
             return Ok(());
         }
@@ -224,7 +216,11 @@ impl Sequence {
             }
         }
         self.previous = Some((index, last_num));
-        self.close_ring(a, file, index)?;
+        if self.dirty {
+            self.dirty_tail = self.previous;
+        } else if index + 1 == self.count {
+            self.close_ring(a, file, self.previous)?;
+        }
         if self.newest.is_none_or(|(_, newest)| last_id > newest) {
             self.newest = Some((first_id, last_id));
         }
@@ -268,6 +264,9 @@ impl Sequence {
     /// is behind its records is old. One that is ahead of them has seen
     /// records that are gone.
     pub fn finish(&mut self, a: &mut Account, file: &str) -> io::Result<()> {
+        if self.dirty && self.seams > 0 {
+            self.close_ring(a, file, self.dirty_tail)?;
+        }
         let Some((start, newest)) = self.newest else {
             return Ok(());
         };
