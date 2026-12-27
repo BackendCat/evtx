@@ -121,7 +121,8 @@ Both JSON views preserve controls in values. For example, byte 1 in a
 text becomes `\u0001` and decodes back to the original character. XML 1.0
 cannot represent U+0000 through U+001F except tab, LF and CR, or U+FFFE and
 U+FFFF. Only `--xml` substitutes names such as `[U+0001]` and `[U+FFFF]`.
-A name requiring escapes costs the XML event. Use `--jsonl`.
+A name requiring escapes or a namespace declaration requiring a
+substitution costs the XML event. Use `--jsonl`.
 DEL, C1 controls and selected direction or line controls use escapes such
 as `\u009B` and `&#x9B;`. Decoding can put controls back on your terminal.
 
@@ -211,7 +212,7 @@ A log is a header of 4 KiB and then blocks of 64 KiB, which Windows calls chunks
 | `declared chunk is empty` | A block that should hold events is zero. |
 | `short chunk`, `missing declared chunks`, `short file header`, `missing file header` | Fewer bytes than expected. |
 | `file signature` | This is no `.evtx` file, or its beginning was overwritten. Blocks are read all the same. |
-| `name not printable as XML` | XML forbids escapes in names. Try `--jsonl`. |
+| `name not printable as XML` | XML cannot preserve a name or namespace. Try `--jsonl`. |
 | `output limit` | The event exceeds 8 MiB. |
 | `expansion budget`, `expansion budget of the chunk` | Shared limits can also omit later small events. |
 | `flat field limit`, `flat field path limit` | Flat output allows 1024 fields including metadata and 1024 bytes per path or key before adding a duplicate suffix. Try `--jsonl`. |

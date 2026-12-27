@@ -32,7 +32,12 @@ fn printable_names(item: &Element) -> bool {
         name.char_indices().all(|(i, _)| steers(&name.as_bytes()[i..]).is_none())
     }
     printable(&item.name)
-        && item.attributes.iter().all(|(key, _)| printable(key))
+        && item.attributes.iter().all(|(key, value)| {
+            // Replacing a character in a namespace URI can turn distinct
+            // expanded attribute names into duplicates after validation.
+            let binding = key == "xmlns" || key.starts_with("xmlns:");
+            printable(key) && !(binding && value.chars().any(|c| binxml::control(c as u32)))
+        })
         && item.children.iter().all(|child| match child {
             Node::Text(_) => true,
             Node::Element(element) => printable_names(element),

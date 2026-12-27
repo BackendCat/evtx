@@ -11,7 +11,7 @@ pub struct Marks {
 }
 
 // XML 1.0 Char leaves out the C0 controls but tab, CR and LF, and FFFE, FFFF.
-fn control(code: u32) -> bool {
+pub fn control(code: u32) -> bool {
     code == 0xfffe || code == 0xffff || (code < 32 && code != 9 && code != 10 && code != 13)
 }
 

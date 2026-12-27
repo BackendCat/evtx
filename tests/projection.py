@@ -128,5 +128,16 @@ if __name__ == '__main__':
     values = log(14, b'\0\xff', nodes(fx.NAME + 21, [('Data', [('Key', key)], literal(key))]))
     item = one(values, xml=True)[0][0]
     assert item.text == item.get('Key') == key
+    # A replacement in a namespace can give two attributes the same name.
+    for control in ('\x01', '\ufffe', '\uffff'):
+        attrs = [('xmlns:p', 'urn:x' + control), ('xmlns:q', f'urn:x[U+{ord(control):04X}]'),
+                 ('p:id', 'a'), ('q:id', 'b')]
+        content = log(14, b'', nodes(fx.NAME + 21, [('Data', attrs, b'')]))
+        child = one(content)[0]['children'][0]
+        assert dict(child['attributes']) == dict(attrs)
+        assert one(content, 'not printable as XML', xml=True) == []
+    attrs[0] = ('xmlns:p', 'urn:x')
+    content = log(14, b'', nodes(fx.NAME + 21, [('Data', attrs, b'')]))
+    assert one(content, xml=True)[0][0].attrib == {'{urn:x}id': 'a', '{urn:x[U+FFFF]}id': 'b'}
     limits()
     print('flat fields, collisions and end marker checks passed')
