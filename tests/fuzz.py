@@ -61,9 +61,11 @@ def main(program, samples, rounds=2000, seed=1, reference=None):
         data = mutate(rng, rng.choice(logs))
         Path('fuzz.evtx').write_bytes(data)
         try:
-            _, bad, events = check({'fuzz.evtx': len(data)}, xml=rng.random() < 0.3)
+            account, bad, events = check({'fuzz.evtx': len(data)}, xml=rng.random() < 0.3)
             screen = subprocess.run([program, 'fuzz.evtx'], capture_output=True, timeout=30)
-            assert screen.returncode == bool(bad), (screen.returncode, bad)
+            # The screen has no event as XML, so it can't lose one to a name that XML forbids.
+            damage = {row['reason'] for row in account['fuzz.evtx'] if row.get('damage')}
+            assert screen.returncode == bool(damage - {'name not printable as XML'}), (screen.returncode, damage)
             whole += not bad
             if reference:
                 child = subprocess.run([reference, '-o', 'jsonl', 'fuzz.evtx'], capture_output=True, timeout=30)
