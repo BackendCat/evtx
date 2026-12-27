@@ -132,7 +132,9 @@ impl Decoder<'_> {
                     if depth == 0 && c.left() <= 8 && (c.end + 4) % 8 == 0 {
                         return Ok(());
                     }
-                    if c.chunk[c.pos..c.end].iter().any(|&b| b != 0) {
+                    if (depth == 0 && c.left() > 8)
+                        || c.chunk[c.pos..c.end].iter().any(|&b| b != 0)
+                    {
                         let fault = (c.pos, "bytes after end token");
                         if depth != 0 {
                             return Err(fault);

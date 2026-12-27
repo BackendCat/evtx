@@ -108,11 +108,20 @@ def cases():
     assert len(one(change(fx.NAME, pack('<I',fx.NAME)), 'table cycle', note=True)) == 2
     assert len(one(change(fx.NAME+8, b'<\0'), 'XML name')) == 0
     assert len(one(change(LAST+46, b'\0\xd8'), 'surrogate', note=True)) == 2
+    # A single alignment byte can be arbitrary. Extending the same record
+    # by eight zeros is damage even with correct lengths and checksums.
+    assert len(one(change(FREE-5, b'X'))) == 2
+    block = BLOCK.copy()
+    block[FREE-4:FREE+4] = bytes(8)
+    pack_into('<I', block, LAST+4, FREE+8-LAST)
+    pack_into('<I', block, FREE+4, FREE+8-LAST)
+    pack_into('<I', block, 48, FREE+8)
+    assert len(one(fx.header() + fx.checksums(block), 'bytes after end token')) == 2
     assert len(one(change(FREE, b'*'), 'nonzero slack', note=True)) == 2
     for i, size in [(8,8), (16,8), (24,8), (32,8), (40,4), (44,4), (48,4),
                     (128,4), (384,4), (516,4), (520,8), (fx.NAME+6,2),
                     (fx.TEMPLATE+20,4), (LAST+38,4), (LAST+42,2)]:
-        # Offsets 128 and 384 are the lookup tables, which this reader doesn't use.
+        # Tables at 128 and 384 are checked for diagnostics but not used for lookup.
         one(change(i, b'\xff'*size), ' ', note=i in (128, 384))
     for i, size in [(8,8), (16,8), (24,8), (32,4), (36,4), (40,2), (42,2)]:
         log = LOG.copy()
