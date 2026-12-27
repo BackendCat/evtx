@@ -41,7 +41,14 @@ def folders():
     out, _ = run('--flat', 'logs', status=2)
     assert json.loads(out.splitlines()[-1]) == {'__end': 'evtx', 'records': 4, 'status': 2}
     run('--summary', 'logs', status=2)
-    run('--jsonl', '--account-json', 'logs', status=2)
+    out, account = run('--jsonl', '--account-json', 'logs', status=2)
+    assert len(out.splitlines()) == 4
+    errors = [r for r in map(json.loads, account.splitlines()) if r['kind'] == 'error']
+    assert errors == [{'file': 'logs/below/round', 'kind': 'error',
+                       'at': '0', 'reason': 'folder link skipped'}], errors
+    out, account = run('--summary', '--account', 'logs', status=2)
+    assert [line.split('\t')[0] for line in out.splitlines()[1:]] == ['0', '0']
+    assert '"logs/below/round" error at 0 folder link skipped' in account.splitlines()
     (top / 'below' / 'round').unlink()
     assert 'proof that nobody touched' in run('logs')[0]
     # A link to a folder is no file with another name.

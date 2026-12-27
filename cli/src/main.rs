@@ -457,6 +457,13 @@ fn run() -> io::Result<u8> {
     if dump.account.listing == Listing::Off && io::stderr().is_terminal() {
         dump.progress = Some(Instant::now());
     }
+    // A skipped folder link has no file row. Report it before beginning
+    // the first file so that it cannot change a file's status.
+    if dump.account.listing != Listing::Off {
+        for path in &found.ignored {
+            dump.account.note(path, 0, "folder link skipped", Failure)?;
+        }
+    }
     for (path, problem) in &found.files {
         if let Some(why) = problem {
             dump.account.begin(path);
@@ -504,7 +511,7 @@ fn run() -> io::Result<u8> {
         }
     }
     dump.account.flush()?;
-    let status = if dump.account.failed || found.ignored > 0 {
+    let status = if dump.account.failed || !found.ignored.is_empty() {
         2
     } else {
         dump.account.damaged as u8

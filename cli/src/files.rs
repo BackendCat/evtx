@@ -10,7 +10,7 @@ pub struct Found {
     /// Files in a folder that are links, and can lie anywhere.
     pub linked: u64,
     /// Links to folders. They are not followed.
-    pub ignored: u64,
+    pub ignored: Vec<String>,
 }
 
 impl Found {
@@ -73,7 +73,7 @@ impl Found {
         };
         if status.is_dir() {
             if link {
-                self.ignored += 1;
+                self.ignored.push(path.to_string_lossy().to_string());
             } else {
                 below.push(path);
             }

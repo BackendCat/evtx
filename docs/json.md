@@ -244,5 +244,5 @@ Any other reason on an event is a place where [its encoding](binxml.md) breaks a
 | `unknown file flags`, `unknown chunk flags`, `file header padding` | Something in a header that this program doesn't know. |
 | `table link outside live data`, `table cycle or duplicate entry`, `invalid name in table`, `overlapping name entries`, `XML name hash in table`, `wrong name bucket`, `short template in table`, `invalid template in table` | The lookup tables of a block are broken. The events were read without them. |
 
-**Failures** include `cannot open file`, `cannot stat file`, `cannot read folder`, `no .evtx file in folder`, `expected a regular file`,
+**Failures** include `cannot open file`, `cannot stat file`, `cannot read folder`, `folder link skipped`, `no .evtx file in folder`, `expected a regular file`,
 `path is not UTF-8`, `incomplete read`, `unexpected data or read error after file size`, `event output failure, stream incomplete`, `output failure`. Please report an internal failure such as `account does not cover the file`, `chunk worker disconnected`, `chunk worker unavailable`.

@@ -193,7 +193,7 @@ fn notes(text: &mut String, logs: &[Log], found: &Found) {
         }
     }
     let untimed: u64 = logs.iter().map(|log| log.untimed).sum();
-    if said.is_empty() && untimed + found.skipped + found.linked + found.ignored == 0 {
+    if said.is_empty() && untimed + found.skipped + found.linked == 0 && found.ignored.is_empty() {
         return;
     }
     text.push_str("\nNotes:\n");
@@ -233,8 +233,8 @@ fn folders(text: &mut String, found: &Found) {
         let files = count(found.linked, "file is a link", "files are links");
         text.push_str(&format!("  {} and can lie outside the folder\n", files));
     }
-    if found.ignored > 0 {
-        let links = count(found.ignored, "link to a folder was", "links to folders were");
+    if !found.ignored.is_empty() {
+        let links = count(found.ignored.len() as u64, "link to a folder was", "links to folders were");
         text.push_str(&format!("  Scan incomplete. {} not followed\n", links));
     }
 }
@@ -301,7 +301,7 @@ fn state(text: &mut String, logs: &[Log], found: &Found) {
             count(damaged, "file", "files")
         ));
         sentences(text, logs, Level::Damage);
-    } else if failed == 0 && found.ignored == 0 {
+    } else if failed == 0 && found.ignored.is_empty() {
         text.push_str("\nNo damage detected. This is no proof that nobody touched the logs: ");
         text.push_str("an edit can leave no trace.\n");
     }
