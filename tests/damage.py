@@ -86,6 +86,20 @@ def cases():
     damaged[4096+52] ^= 1
     one(damaged, 'chunk header CRC')
     one(damaged, 'record data CRC')
+    damaged = LOG.copy()
+    damaged[4096+40] ^= 1
+    damaged[4096+LAST+46] = ord('n')
+    path = Path('size-and-data.evtx')
+    for disabled in (False, True):
+        if disabled:
+            damaged[120] |= 4
+            damaged[4096+120] |= 4
+        path.write_bytes(damaged)
+        accounts, _, trees = check({str(path): len(damaged)})
+        assert trees[1]['children'] == ['nk']
+        reasons = {(r.get('reason'), r.get('at')) for r in accounts[str(path)] if r.get('damage')}
+        assert ('chunk header size', '4136') in reasons
+        assert (('record data CRC', '4148') in reasons) == (not disabled), reasons
     assert len(one(change(LAST-4, bytes(4)), 'size copy')) == 2
     assert len(one(change(LAST-4, pack('<I', 47)), 'size copy')) == 1
     assert len(one(change(LAST+34, pack('<I', LAST+28)), 'template cycle')) == 1

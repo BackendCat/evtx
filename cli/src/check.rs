@@ -150,7 +150,8 @@ impl Sequence {
         }
         // The primary framing fault has its own span. A corrupt header
         // must not hide a second failure in the record data.
-        if spans[0].2 == framing::CHUNK_CRC
+        if flags & 4 == 0
+            && matches!(spans[0].2, framing::CHUNK_CRC | framing::CHUNK_SHAPE)
             && !framing::feed(0xffffffff, &b[512..free]) != word(b, 52)
         {
             a.note(file, base + 52, "record data CRC", Damage)?;
