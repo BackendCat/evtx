@@ -58,6 +58,14 @@ def folders():
     assert json.loads(out.splitlines()[-1]) == {'__end': 'evtx', 'records': 4, 'status': 1}
     assert str(dot) in run('--summary', top, status=1)[0]
     dot.unlink()
+    # Without metadata even a name with no extension can hide a folder.
+    unresolved = top / 'more'
+    unresolved.symlink_to('missing')
+    out, account = run('--flat', '--account-json', top, status=2)
+    assert json.loads(out.splitlines()[-1]) == {'__end': 'evtx', 'records': 4, 'status': 2}
+    assert any(row['file'] == str(unresolved) and row.get('reason') == 'cannot stat file'
+               for row in map(json.loads, account.splitlines()))
+    unresolved.unlink()
     (top / 'below' / 'cut.evtx').write_bytes(good[:-1])
     screen, _ = run('logs', status=1)
     assert 'DAMAGE in 1 file' in screen and 'the end is missing' in screen

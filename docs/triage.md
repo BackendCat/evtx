@@ -11,7 +11,8 @@ Standard output has a header and one tab-separated row per input file in
 reading order, including failures. Standard error says in words what is
 damaged and why a file was not read. A folder selects `.evtx` recursively,
 ignoring case. Links to files can lead outside the folder. Links to
-subfolders are skipped. With `--account-json` standard error has the byte
+subfolders are skipped. A skipped folder link or an entry whose type
+cannot be determined gives command status 2. With `--account-json` standard error has the byte
 account instead. Take columns by name, since later versions can add some.
 
 **No column is a verdict.** Healthy logs have some of these signs, and an

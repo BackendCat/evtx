@@ -58,8 +58,20 @@ impl Found {
     }
 
     fn entry(&mut self, path: PathBuf, below: &mut Vec<PathBuf>) {
-        let link = fs::symlink_metadata(&path).is_ok_and(|status| status.file_type().is_symlink());
-        if fs::metadata(&path).is_ok_and(|status| status.is_dir()) {
+        // Do not filter by suffix until we know this cannot be a folder.
+        let Ok(entry) = fs::symlink_metadata(&path) else {
+            return self.fail(&path.to_string_lossy(), "cannot stat file");
+        };
+        let link = entry.file_type().is_symlink();
+        let status = if link {
+            let Ok(target) = fs::metadata(&path) else {
+                return self.fail(&path.to_string_lossy(), "cannot stat file");
+            };
+            target
+        } else {
+            entry
+        };
+        if status.is_dir() {
             if link {
                 self.ignored += 1;
             } else {

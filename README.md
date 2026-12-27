@@ -98,7 +98,7 @@ Check with `gh attestation verify evtx-1.0.1-linux-x86_64.tar.gz --repo BackendC
 
 ## A folder of logs
 
-Work on a copy of `C:\Windows\System32\winevt\Logs`. Write elsewhere. Redirecting onto a log erases it.
+Copy `C:\Windows\System32\winevt\Logs`. Write elsewhere. Redirecting onto a log erases it.
 
 Scans skip linked folders. Name them directly.
 
@@ -129,7 +129,7 @@ The last line of `--flat` counts the events. [Without it](docs/json.md#end-of-a-
 |---|---|
 | 0 | No damage was found. **That is no proof that nobody touched the log.** |
 | 1 | Damage or omitted events. For flat limits try `--jsonl`. |
-| 2 | I/O error, usage error or skipped folder link. |
+| 2 | I/O error, usage error, unresolved link or skipped folder link. |
 
 Edits can leave no trace. Compare with protected backups or forwarded events.
 
