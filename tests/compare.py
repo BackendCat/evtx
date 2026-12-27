@@ -133,7 +133,8 @@ def index(rows):
 
 
 def cache_file(cache, samples, path):
-    return cache / path.relative_to(samples).parent / (path.name + '.json')
+    # Old basename-only entries can belong to a different file.
+    return cache / 'by-path' / path.relative_to(samples).parent / (path.name + '.json')
 
 
 def main():

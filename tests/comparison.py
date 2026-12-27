@@ -10,6 +10,7 @@ import fixture as fx
 binary = Path(sys.argv[1]).resolve()
 root = Path('comparison')
 cache = Path('reference')
+assert cache_file(cache, root, root / 'same.evtx') != cache / 'same.evtx.json'
 paths = [root / part / 'same.evtx' for part in ('first', 'second')]
 for path in paths:
     path.parent.mkdir(parents=True)
