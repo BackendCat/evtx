@@ -2,9 +2,13 @@
 
 ## 1.0.1 - Unreleased
 
-The summary now counts clear events with padded IDs and uses the same
-time fallback as the overview. XML export reports unprintable names
-instead of writing invalid XML. Use JSON to retain those records.
+The overview and the time range on standard error now use the same
+fallback as the summary. For timestamps with an offset or more than
+seven fractional digits, they use the record header time if available.
+The summary now counts clear events with padded IDs.
+
+XML export skips records with unprintable names and reports status 1.
+Use JSON to retain those records.
 
 Folder scans now include files named exactly `.evtx` in any letter case.
 Previously, a scan could skip such a file and report no damage.

@@ -55,6 +55,8 @@ for suffix, year in [('+01:00', '1970'), ('.123456700Z', '1970'), ('.1234567Z', 
     payload = [('System', [], [('TimeCreated', [('SystemTime', stamp)], b'')])]
     row = summary(log(14, b'\0\xff', nodes(fx.NAME + 21, payload)))
     assert row['first_utc'].startswith(year), row
+    _, digest = run('--flat', path)
+    assert row['first_utc'][:19].encode() in digest[0], (stamp, digest)
     lines, _ = run(path)
     assert any(row['first_utc'][:19] in line for line in lines), (stamp, lines)
 
