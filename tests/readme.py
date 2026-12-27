@@ -9,6 +9,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -20,8 +21,7 @@ texts = {name: (root / name).read_text() for name in
          ['README.md', 'CHANGELOG.md', 'CONTRIBUTING.md', 'SECURITY.md', 'docs/guarantees.md', 'docs/json.md', 'docs/design.md', 'docs/triage.md', 'docs/stable.md', 'docs/library.md', 'docs/portable.md', 'docs/binxml.md', 'THIRD_PARTY.md']}
 
 usage = re.search(r'const USAGE: &str = "(.*?)";', (root / 'cli/src/main.rs').read_text(), re.DOTALL)[1]
-option_name = re.compile(r'(?<![\w-])--[a-z][a-z0-9-]*')
-options = set(option_name.findall(usage))
+options = set(re.findall(r'(?<![\w-])--[a-z][a-z0-9-]*', usage))
 assert len(readme.split()) <= 900
 for name, text in texts.items():
     for link in re.findall(r'\]\(([^ )]+)\)', text):
@@ -30,8 +30,11 @@ for name, text in texts.items():
     assert text.isascii(), (name, [c for c in text if not c.isascii()][:5])
     for call in re.findall(r'^\s*(?:\$ |`)?((?:\./)?evtx .*)$', text, re.MULTILINE):
         call = re.split(r'`|\| ', call)[0]
-        for option in option_name.findall(call):
-            assert option in options, (name, option)
+        for option in shlex.split(call):
+            if option == '--':
+                break
+            if option.startswith('--'):
+                assert option in options, (name, option)
 version = re.search(r'version = "(.*)"', (root / 'MODULE.bazel').read_text())[1]
 assert f'VERSION: &str = "{version}"' in (root / 'cli/src/main.rs').read_text()
 assert f'## {version} ' in texts['CHANGELOG.md'] and f'v{version}/evtx-{version}-linux' in readme

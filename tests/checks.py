@@ -16,6 +16,17 @@ import windows
 
 
 class Drivers(unittest.TestCase):
+    def test_misspelled_option(self):
+        script = Path(__file__).with_name('readme.py')
+        read = Path.read_text
+
+        def typo(path):
+            return read(path) + ('\nevtx --flat_v1 Logs\n' if path.name == 'portable.md' else '')
+
+        with patch.object(Path, 'read_text', typo), patch.object(sys, 'argv', [str(script)]):
+            with self.assertRaisesRegex(AssertionError, '--flat_v1'):
+                runpy.run_path(str(script))
+
     def test_windows_reference(self):
         samples = Path(self.enterContext(TemporaryDirectory()))
         reference = samples / 'windows'
