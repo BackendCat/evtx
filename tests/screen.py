@@ -150,6 +150,14 @@ def old_header():
         Path('round.evtx').write_bytes(data)
         _, account = run('--account', 'round.evtx', status=1)
         assert 'broken circular sequence' not in account
+    # A closed header tells us where the oldest block is, but a damaged
+    # slot on either side of the physical boundary still hides its numbers.
+    for first, blocks in [(2, bad + pair), (1, pair + bad)]:
+        data = header(fx.header(3) + blocks, 8, '<Q', first)
+        header(data, 16, '<Q', first - 1)
+        Path('round.evtx').write_bytes(data)
+        _, account = run('--account', 'round.evtx', status=1)
+        assert 'chunk signature' in account and 'broken circular sequence' not in account
     twice = header(fx.header(3) + fx.chunk(5) + fx.chunk(3) + fx.chunk(1), 120, '<I', 1)
     Path('twice.evtx').write_bytes(twice)
     assert 'the event numbers jump' in run('twice.evtx', status=1)[0]

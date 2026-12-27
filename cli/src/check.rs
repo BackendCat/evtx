@@ -116,7 +116,7 @@ impl Sequence {
         (((base - 4096) / 65536) >= self.count).then_some("extra")
     }
 
-    // An unreadable slot can hide the records needed to close a dirty ring.
+    // An unreadable slot can hide the records needed to close the ring.
     fn unreadable_slot(&mut self) {
         self.unreadable_start |= self.initial.is_none();
         self.dirty_tail = None;
@@ -125,6 +125,9 @@ impl Sequence {
     // A clean log ends at the declared count. For a dirty log the wrap
     // and the last occupied chunk are known only after reading the file.
     fn close_ring(&self, a: &mut Account, file: &str, tail: Option<(u64, u64)>) -> io::Result<()> {
+        if self.unreadable_start {
+            return Ok(());
+        }
         if let (Some((last, number)), Some(initial)) = (tail, self.initial) {
             if (self.dirty || last >= self.first) && number.checked_add(1) != Some(initial) {
                 a.note(file, 4096 + last * 65536 + 16, "broken circular sequence", Damage)?;
@@ -277,7 +280,7 @@ impl Sequence {
     /// is behind its records is old. One that is ahead of them has seen
     /// records that are gone.
     pub fn finish(&mut self, a: &mut Account, file: &str) -> io::Result<()> {
-        if self.dirty && self.seams > 0 && !self.unreadable_start {
+        if self.dirty && self.seams > 0 {
             self.close_ring(a, file, self.dirty_tail)?;
         }
         let Some((start, newest)) = self.newest else {
