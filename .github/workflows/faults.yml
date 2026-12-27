@@ -27,8 +27,10 @@ jobs:
         with:
           python-version: "3.14"
 
-      - name: Public logs and evtx_dump
-        run: tests/fetch.sh
+      - name: Public evtx samples for the planted faults
+        run: |
+          bash tests/fetch-samples.sh
+          tests/fetch.sh samples
 
       - name: Require a clean baseline
         run: bazel build --jobs=4 --local_resources=memory=12288 //cli:evtx
