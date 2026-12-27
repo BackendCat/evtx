@@ -68,13 +68,21 @@ def main(program, samples):
             if event.get('xml'):
                 shown[event.get('sample', 'windows/types.evtx')].append((str(event['record_id']), event['xml']))
     events = values = other = 0
+    damaged = {'post-Security.evtx', 'security_big_sample.evtx', 'sysmon.evtx'}
     for path, rows in shown.items():
         run = subprocess.run([program, '--jsonl', samples / path], capture_output=True, timeout=60)
+        assert run.returncode == int(path in damaged), (path, run.returncode)
+        wanted = {number for number, _ in rows}
+        assert len(wanted) == len(rows), (path, 'duplicate Windows record')
+        # Windows uses the header ID here, not the original EventRecordID.
+        # In post-Security a covered record shares an ID with a live one.
         trees = {}
         for event in map(json.loads, run.stdout.splitlines()):
-            tree = ours(event['tree'])
-            trees.setdefault(dict(tree).get('/Event/System/EventRecordID'), tree)
-            trees[event['id']] = tree
+            number = event['id']
+            if number in wanted and event.get('source') != 'covered':
+                assert number not in trees, (path, number, 'duplicate record')
+                trees[number] = ours(event['tree'])
+        assert trees.keys() == wanted, (path, wanted - trees.keys())
         for number, xml in rows:
             events += 1
             pairs = list(zip(trees[number], theirs(ET.fromstring(xml)), strict=True))
@@ -84,7 +92,7 @@ def main(program, samples):
                 if here != there:
                     other += 1
                     assert on_purpose(here, there), (path, number, place, here, there)
-    assert events > 700 and values > 20000
+    assert events == 783 and values > 20000
     print(values, 'values of', events, 'events as Windows shows them,', other, 'written otherwise on purpose')
 
 

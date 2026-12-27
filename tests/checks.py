@@ -1,5 +1,7 @@
 """Check the test drivers without building or modifying any sources."""
-from contextlib import chdir
+from contextlib import chdir, redirect_stdout
+from io import StringIO
+import json
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import runpy
@@ -10,9 +12,39 @@ from unittest.mock import patch
 
 import faults
 import fixture
+import windows
 
 
 class Drivers(unittest.TestCase):
+    def test_windows_reference(self):
+        samples = Path(self.enterContext(TemporaryDirectory()))
+        reference = samples / 'windows'
+        reference.mkdir()
+        (reference / 'samples.jsonl').write_bytes(b'')
+        xml = '<Event>' + '<Data>x</Data>' * 26 + '</Event>'
+        tree = {'name': 'Event', 'attributes': [], 'children': [
+            {'name': 'Data', 'attributes': [], 'children': ['x']}] * 26}
+        rows = [json.dumps({'record_id': i, 'xml': xml}) for i in range(783)]
+        lines = [json.dumps({'id': str(i), 'tree': tree}) for i in range(783)]
+        for error in ['short', 'status', 'duplicate output', 'duplicate reference', None]:
+            with self.subTest(error=error):
+                shown, outputs = rows.copy(), lines.copy()
+                if error == 'short':
+                    shown.pop()
+                if error == 'duplicate output':
+                    outputs.append(lines[0])
+                if error == 'duplicate reference':
+                    shown[-1] = rows[0]
+                (reference / 'types.evtx.jsonl').write_text('\n'.join(shown))
+                result = subprocess.CompletedProcess([], int(error == 'status'),
+                                                     stdout='\n'.join(outputs).encode())
+                with patch.object(subprocess, 'run', return_value=result), redirect_stdout(StringIO()):
+                    if error:
+                        with self.assertRaises(AssertionError):
+                            windows.main('unused', samples)
+                    else:
+                        windows.main('unused', samples)
+
     def test_cdpath(self):
         # A relative invocation must stay in its own checkout.
         tmp = Path(self.enterContext(TemporaryDirectory()))
