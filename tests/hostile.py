@@ -302,10 +302,11 @@ def four_gigabytes():
 def many_faults():
     """Each chunk is broken. The screen stays short, and memory does too."""
     data = fx.header(300) + (b'ElfChnk\1' + bytes(65528)) * 300
+    os.makedirs('broken', exist_ok=True)
     for i in range(50):
-        with open(f'broken{i:02}.evtx', 'wb') as output:
+        with open(f'broken/{i:02}.evtx', 'wb') as output:
             output.write(data[:4096 + 65536 * 6])
-    child = subprocess.run([PROGRAM, '.'], capture_output=True, timeout=60, text=True)
+    child = subprocess.run([PROGRAM, 'broken'], capture_output=True, timeout=60, text=True)
     assert child.returncode == 1 and child.stdout.count('\n') < 60, child.stdout
     assert 'more findings in' in child.stdout
     assert '6 places, first at byte 4096: ' in child.stdout, child.stdout
