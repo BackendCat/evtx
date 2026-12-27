@@ -147,6 +147,24 @@ row = summary(header + fx.checksums(newest) + fx.chunk() + fx.chunk(3))
 assert row['gaps'] == row['back'] == row['resets'] == '0'
 assert row['last_utc'] == '1970-01-01 00:00:01.0000000'
 assert (row['first_id'], row['last_id'], row['back_max']) == ('1', '6', '-')
+# An empty chunk does not break a sequence or hide a gap or a wrap.
+empty = bytearray(65536)
+pack_into('<8s32xIII', empty, 0, b'ElfChnk', 128, 0, 512)
+fx.checksums(empty)
+row = summary(fx.header(3) + fx.chunk() + empty + fx.chunk(5), status=1)
+assert row['gaps'] == '1'
+_, account = run('--summary', '--account-json', path, status=1)
+assert any(r.get('reason') == 'chunk out of sequence' and r['at'] == '135176'
+           for r in map(json.loads, account))
+header = fx.header(3)
+pack_into('<Q', header, 24, 5)
+pack_into('<I', header, 124, fx.crc32(header[:120]))
+assert summary(header + fx.chunk() + empty + fx.chunk(3))['gaps'] == '0'
+header = fx.header(4)
+pack_into('<QQQ', header, 8, 2, 1, 7)
+pack_into('<I', header, 124, fx.crc32(header[:120]))
+row = summary(header + fx.chunk(5) + empty + fx.chunk() + fx.chunk(3))
+assert (row['first_id'], row['last_id'], row['resets']) == ('1', '6', '0')
 for channel, number, provider, n in [('Security', '1102', 'Eventlog', '1'),
                                      ('Security', '01102', 'EventLog', '1'),
                                      ('System', '00104', 'Eventlog', '1'),

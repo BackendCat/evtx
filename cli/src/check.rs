@@ -163,6 +163,9 @@ impl Sequence {
         if free == 512 {
             if last != 0 {
                 a.note(file, base + 44, "last record in empty chunk", Damage)?;
+            } else {
+                // An empty chunk consumes no record numbers.
+                self.previous = previous;
             }
             return Ok(());
         }
