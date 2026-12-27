@@ -125,8 +125,10 @@ assert differs(lambda log: cut(log[-1], 3), gone=3) == {'last_id': total - 3}
 # If their bytes stay, --recover finds them, with numbers above the last one.
 assert differs(lambda log: cut(log[-1], 3, wipe=False), gone=3) == {'last_id': total - 3}
 run = subprocess.run([program, '--recover', '--flat', 'edited.evtx'], capture_output=True, text=True, timeout=30)
-later = [event for event in map(json.loads, run.stdout.splitlines()[:-1]) if int(event['EventRecordID']) > total - 3]
-assert [(event['EventRecordID'], event['__source']) for event in later] == [
-    (str(number), 'slack') for number in range(total - 2, total + 1)]
+assert run.returncode == 0 and run.stdout.endswith('\n')
+events = list(map(json.loads, run.stdout.splitlines()))
+assert events.pop() == {'__end': 'evtx', 'records': total, 'status': 0}
+assert [(e['EventRecordID'], e.get('__source')) for e in events] == [
+    (str(i), 'slack' if i > total - 3 else None) for i in range(1, total + 1)]
 assert differs(lambda log: log.pop(), gone=end) == {'last_id': total - end}
 print(f'15 edits of a log with {total} events, {start} of them in the first block and {end} in the last')
