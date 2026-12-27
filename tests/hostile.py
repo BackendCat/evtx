@@ -70,6 +70,37 @@ def small_output():
     print(len(data), 'bytes in,', size, 'out,', round(time.monotonic() - start, 2), 's')
 
 
+def record_tokens():
+    # Four records spend about 6.8 MiB of the 8 MiB shared byte budget.
+    # The next record needs little space, but more than 65536 steps.
+    def template(shift, text):
+        name = inline('Event', fx.NAME - 4 + shift)
+        child = element(inline('Y', INSIDE + shift), ref() + text)
+        body = fx.FRAGMENT + element(name, child) + b'\0'
+        return pack('<II12xI', 0, 1, len(body)) + body
+
+    large = template(0, pack('<BBH', 5, 1, 5000) + b'x\0' * 5000)
+    records = b''.join(fx.record(i, large if i == 1 else b'', 132, b'a' * 170) for i in range(1, 5))
+    for prefix, last in [(b'', 1), (records, 5)]:
+        record = bytearray(fx.record(last, template(len(prefix), b''), 132, b'a' * 24000))
+        pack_into('<I', record, 34, fx.TEMPLATE + len(prefix))
+        block = bytearray(65536)
+        start = 512 + len(prefix)
+        end = start + len(record)
+        pack_into('<8sQQQQIII', block, 0, b'ElfChnk', 1, last, 1, last, 128, start, end)
+        block[512:end] = prefix + record
+        head = fx.header()
+        pack_into('<Q', head, 24, last + 1)
+        pack_into('<I', head, 124, fx.crc32(head[:120]))
+        with open('tokens.evtx', 'wb') as output:
+            output.write(head + fx.checksums(block))
+        run = subprocess.run([PROGRAM, '--summary', '--account-json', 'tokens.evtx'],
+                             capture_output=True, timeout=10)
+        assert run.returncode == 1
+        fault, = [row for row in map(json.loads, run.stderr.splitlines()) if row.get('damage')]
+        assert (fault['id'], fault['reason']) == (str(last), 'expansion budget'), fault
+
+
 def one_name():
     """Events with 1000 fields of one name. The search for a free suffix took 13 s for each chunk."""
     block, count = repeat(1, element(inline('a', INSIDE), ref()), b'a' * 1000)
@@ -282,6 +313,7 @@ def many_faults():
 
 if __name__ == '__main__':
     small_output()
+    record_tokens()
     one_name()
     long_names()
     separate_keys()

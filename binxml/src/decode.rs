@@ -74,8 +74,13 @@ impl<'a> Chunk<'a> {
         self.work -= work - decoder.work;
         self.tokens -= tokens - decoder.tokens;
         if let Err((at, reason)) = done {
-            // Say which of the two limits it was.
-            let shared = work < RECORD_WORK || tokens < RECORD_TOKENS;
+            // charge checks tokens first and changes neither counter on failure.
+            // A lower byte allowance does not explain running out of tokens.
+            let shared = if decoder.tokens == 0 {
+                tokens < RECORD_TOKENS
+            } else {
+                work < RECORD_WORK
+            };
             if shared && reason == "expansion budget" {
                 return Err((at, "expansion budget of the chunk"));
             }
