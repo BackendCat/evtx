@@ -125,6 +125,14 @@ def old_header():
     turned = header(fx.header(3) + fx.chunk(5) + fx.chunk(1) + fx.chunk(3), 120, '<I', 1)
     Path('round.evtx').write_bytes(turned)
     assert 'went round' in run('round.evtx')[0]
+    # The oldest slot and the count can both be stale. The last block
+    # bridges 2 to 5, but not 2 to 7.
+    for newest, status in [(5, 0), (7, 1)]:
+        for count, tail in [(2, b''), (3, b''), (3, bytes(65536))]:
+            data = fx.header(count) + fx.chunk(newest) + fx.chunk(1) + fx.chunk(3) + tail
+            Path('round.evtx').write_bytes(header(data, 120, '<I', 1))
+            _, account = run('--account', 'round.evtx', status=status)
+            assert ('broken circular sequence' in account) == bool(status)
     twice = header(fx.header(3) + fx.chunk(5) + fx.chunk(3) + fx.chunk(1), 120, '<I', 1)
     Path('twice.evtx').write_bytes(twice)
     assert 'the event numbers jump' in run('twice.evtx', status=1)[0]

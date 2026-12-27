@@ -60,8 +60,8 @@ fn tables(b: &[u8], end: usize) -> Result<(), binxml::Fault> {
 #[derive(Default)]
 pub struct Sequence {
     first: u64,
-    last: u64,
     count: u64,
+    ring_size: u64,
     next_id: u64,
     /// Physical index and last record number of the preceding nonempty chunk.
     previous: Option<(u64, u64)>,
@@ -80,19 +80,22 @@ impl Sequence {
             return Ok(());
         }
         self.first = wide(b, 8);
-        self.last = wide(b, 16);
+        let last = wide(b, 16);
         self.next_id = wide(b, 24);
         self.count = u16::from_le_bytes([b[42], b[43]]) as u64;
         let flags = word(b, 120);
         self.dirty = flags & 1 != 0;
         self.no_crc = flags & 4 != 0;
-        if self.count > (size - 4096) / 65536 {
+        // A dirty header can predate both the wrap and the last few chunks.
+        let physical = (size - 4096) / 65536;
+        self.ring_size = if self.dirty { physical } else { self.count };
+        if self.count > physical {
             a.note(file, 42, "missing declared chunks", Damage)?;
         }
         if self.count > 0
             && (self.first >= self.count
-                || self.last >= self.count
-                || (self.last + 1) % self.count != self.first)
+                || last >= self.count
+                || (last + 1) % self.count != self.first)
         {
             let level = if self.dirty { Info } else { Damage };
             a.note(file, 8, "inconsistent chunk numbers", level)?;
@@ -117,9 +120,9 @@ impl Sequence {
     // Report the number field in the chunk that supplied it, even if
     // the file ends with one or more empty chunks.
     fn close_ring(&self, a: &mut Account, file: &str, index: u64) -> io::Result<()> {
-        if index + 1 == self.count && (self.seams > 0 || !self.dirty) {
+        if index + 1 == self.ring_size && (self.seams > 0 || !self.dirty) {
             if let (Some((last, number)), Some(initial)) = (self.previous, self.initial) {
-                if last >= self.first && number.checked_add(1) != Some(initial) {
+                if (self.dirty || last >= self.first) && number.checked_add(1) != Some(initial) {
                     a.note(file, 4096 + last * 65536 + 16, "broken circular sequence", Damage)?;
                 }
             }
@@ -139,8 +142,14 @@ impl Sequence {
         let index = if carved { 0 } else { (base - 4096) / 65536 };
         let previous = self.previous.take();
         if b.len() < 512 || &b[..8] != b"ElfChnk\0" {
-            if index < self.count && b.len() == 65536 && spans[0].2 == framing::ZERO {
-                a.note(file, base, "declared chunk is empty", Damage)?;
+            if b.len() == 65536 && spans[0].2 == framing::ZERO {
+                if index < self.count {
+                    a.note(file, base, "declared chunk is empty", Damage)?;
+                } else if self.dirty {
+                    // Unused space after the log does not extend the sequence.
+                    self.previous = previous;
+                    self.close_ring(a, file, index)?;
+                }
             }
             return Ok(());
         }
@@ -194,7 +203,7 @@ impl Sequence {
         {
             a.note(file, base + 8, "inconsistent number and ID ranges", Damage)?;
         }
-        if index < self.first && self.initial.is_none() {
+        if (self.dirty || index < self.first) && self.initial.is_none() {
             self.initial = Some(first_num);
         }
         // A log of a fixed size goes round: once in a file, the newest chunk
