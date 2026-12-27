@@ -28,6 +28,8 @@ def header(log, at, form, value):
 
 
 def folders():
+    short, errors = run(*(['absent.evtx'] * 30), status=2)
+    assert not errors and '20 more files. Use --account for details' in short
     good = bytes(fx.header() + fx.chunk())
     top = Path('logs')
     (top / 'below').mkdir(parents=True)

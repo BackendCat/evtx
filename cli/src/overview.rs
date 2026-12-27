@@ -175,7 +175,7 @@ fn sentences(text: &mut String, logs: &[Log], level: Level) {
     }
     if files > 0 {
         text.push_str(&format!(
-            "  and {} in {}, in the account below\n",
+            "  and {} in {}. Use --account for details\n",
             count(kinds, "more finding", "more findings"),
             count(files, "more file", "more files")
         ));
