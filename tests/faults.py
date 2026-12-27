@@ -143,6 +143,34 @@ def build(label):
     return run.returncode, run.stdout
 
 
+def run_test(expected, samples):
+    fetch = os.environ.get('EVTX_FETCH', 'echo bazel-bin/cli/evtx')
+    program = subprocess.run(shlex.split(fetch), cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
+    program = str((ROOT / program).resolve())
+    arguments = [program]
+    if expected in ('order.py', 'windows.py'):
+        arguments.append(samples)
+    elif expected == 'edits.py':
+        arguments.append(f'{samples}/security.evtx')
+    elif expected == 'removed.py':
+        arguments += [f'{samples}/Security_short_selected.evtx', '4', 'hidden.evtx']
+    with tempfile.TemporaryDirectory() as work:
+        return subprocess.run([sys.executable, ROOT / 'tests' / expected, *arguments], cwd=work,
+                              capture_output=True, text=True, timeout=600)
+
+
+def baseline(samples, tests):
+    if not tests:
+        return
+    code, said = build(CLI)
+    if code:
+        sys.exit('Original program does not build.\n' + said[-1500:])
+    for test in sorted(tests):
+        run = run_test(test, samples)
+        if run.returncode:
+            sys.exit(f'{test} failed before any fault was planted.\n' + run.stderr[-800:])
+
+
 def main(samples, *names):
     changed = subprocess.run(['git', 'status', '--porcelain'], cwd=ROOT, capture_output=True, text=True)
     changed.check_returncode()
@@ -151,6 +179,8 @@ def main(samples, *names):
         sys.exit(f'unknown faults: {sorted(unknown)}')
     if changed.stdout:
         sys.exit('this checkout has changes. The faults go into its files, so take a clean one')
+    baseline(samples, {test for name, _, _, _, label, test in FAULTS
+                       if label == CLI and (not names or name in names)})
     missed = 0
     for name, file, old, new, label, expected in FAULTS:
         if names and name not in names:
@@ -169,19 +199,7 @@ def main(samples, *names):
         elif code != 0:
             found, how = False, 'does not build, so it shows nothing:\n' + said[-1500:]
         else:
-            fetch = os.environ.get('EVTX_FETCH', 'echo bazel-bin/cli/evtx')
-            program = subprocess.run(shlex.split(fetch), cwd=ROOT, capture_output=True, text=True, check=True).stdout.strip()
-            program = str((ROOT / program).resolve())
-            arguments = [program]
-            if expected in ('order.py', 'windows.py'):
-                arguments.append(samples)
-            elif expected == 'edits.py':
-                arguments.append(f'{samples}/security.evtx')
-            elif expected == 'removed.py':
-                arguments += [f'{samples}/Security_short_selected.evtx', '4', 'hidden.evtx']
-            with tempfile.TemporaryDirectory() as work:
-                run = subprocess.run([sys.executable, ROOT / 'tests' / expected, *arguments], cwd=work,
-                                     capture_output=True, text=True, timeout=600)
+            run = run_test(expected, samples)
             found = run.returncode != 0 and 'AssertionError' in run.stderr
             how = f'found by {expected}' if found else 'NOT FOUND\n' + run.stderr[-800:]
         missed += not found

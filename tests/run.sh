@@ -13,6 +13,7 @@ check() {
   echo "== $script"
   timeout 600 python3 "$tests/$script" "$evtx" "$@"
 }
+python3 "$tests/checks.py"
 check damage.py --all
 check values.py
 check projection.py
