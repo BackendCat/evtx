@@ -9,7 +9,7 @@ See [the limits of the checks](guarantees.md).
 
 ## Build the example
 
-On x86-64-v3 Linux copy `.bazelrc` and `.bazelversion` from v1.0.0 into an empty folder.
+On x86-64-v3 Linux copy `.bazelrc` and `.bazelversion` from v1.0.1 into an empty folder.
 Install the [pinned Rattle compiler](../CONTRIBUTING.md) under `.cache/upstream`.
 Create these three files.
 
@@ -22,7 +22,7 @@ bazel_dep(name = "evtx")
 git_override(
     module_name = "evtx",
     remote = "https://github.com/BackendCat/evtx.git",
-    tag = "v1.0.0",
+    tag = "v1.0.1",
 )
 local_path_override(
     module_name = "rattle",

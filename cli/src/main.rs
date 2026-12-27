@@ -19,7 +19,7 @@ use account::{Account, Listing};
 use std::fs::{self, File};
 use std::io::{self, BufWriter, IsTerminal, Read, Stdout, Write};
 
-pub const VERSION: &str = "1.0.0";
+pub const VERSION: &str = "1.0.1";
 
 const USAGE: &str = "usage: evtx [OPTION...] FILE|FOLDER...
 

@@ -12,9 +12,9 @@ Fox-IT copied the log before editing and after shutdown. The latter hides record
 
 <!-- script -->
 ```bash
-curl -fLO https://github.com/BackendCat/evtx/releases/download/v1.0.0/evtx-1.0.0-linux-x86_64.tar.gz &&
-tar -xf evtx-1.0.0-linux-x86_64.tar.gz &&
-PATH=$PWD/evtx-1.0.0-linux-x86_64:$PATH &&
+curl -fLO https://github.com/BackendCat/evtx/releases/download/v1.0.1/evtx-1.0.1-linux-x86_64.tar.gz &&
+tar -xf evtx-1.0.1-linux-x86_64.tar.gz &&
+PATH=$PWD/evtx-1.0.1-linux-x86_64:$PATH &&
 curl -fLO https://raw.githubusercontent.com/fox-it/danderspritz-evtx/5e0adbee6d06bf640133815e8a21b37a371281d2/examples/pre-Security.evtx &&
 curl -fLO https://raw.githubusercontent.com/fox-it/danderspritz-evtx/5e0adbee6d06bf640133815e8a21b37a371281d2/examples/post-Security.evtx &&
 evtx pre-Security.evtx post-Security.evtx
@@ -81,20 +81,20 @@ Proved on x86-64-v3 Linux.
 [Mac, ARM Linux and older PCs](docs/portable.md) have optional `-unproved` downloads.
 Unproved means this build lacks Rattle's compiler proof.
 After `gh auth login`, [set `file`](docs/portable.md#download-and-check) and run
-`gh attestation verify "$file" --repo BackendCat/evtx --source-ref refs/tags/v1.0.0 --signer-workflow BackendCat/evtx/.github/workflows/unproved.yml`.
+`gh attestation verify "$file" --repo BackendCat/evtx --source-ref refs/tags/v1.0.1 --signer-workflow BackendCat/evtx/.github/workflows/unproved.yml`.
 
 ### Proved build
 
 No dependencies.
 
 ```sh
-curl -fLO https://github.com/BackendCat/evtx/releases/download/v1.0.0/evtx-1.0.0-linux-x86_64.tar.gz &&
-curl -fLO https://github.com/BackendCat/evtx/releases/download/v1.0.0/evtx-1.0.0-linux-x86_64.tar.gz.sha256 &&
-sha256sum -c evtx-1.0.0-linux-x86_64.tar.gz.sha256 && tar -xf evtx-1.0.0-linux-x86_64.tar.gz &&
-sudo install evtx-1.0.0-linux-x86_64/evtx /usr/local/bin/
+curl -fLO https://github.com/BackendCat/evtx/releases/download/v1.0.1/evtx-1.0.1-linux-x86_64.tar.gz &&
+curl -fLO https://github.com/BackendCat/evtx/releases/download/v1.0.1/evtx-1.0.1-linux-x86_64.tar.gz.sha256 &&
+sha256sum -c evtx-1.0.1-linux-x86_64.tar.gz.sha256 && tar -xf evtx-1.0.1-linux-x86_64.tar.gz &&
+sudo install evtx-1.0.1-linux-x86_64/evtx /usr/local/bin/
 ```
 
-Check with `gh attestation verify evtx-1.0.0-linux-x86_64.tar.gz --repo BackendCat/evtx`.
+Check with `gh attestation verify evtx-1.0.1-linux-x86_64.tar.gz --repo BackendCat/evtx`.
 
 ## A folder of logs
 

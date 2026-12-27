@@ -1,6 +1,10 @@
 # Changelog
 
-## Unreleased
+## 1.0.1 - Unreleased
+
+The summary now counts clear events with padded IDs and uses the same
+time fallback as the overview. XML export reports unprintable names
+instead of writing invalid XML. Use JSON to retain those records.
 
 Folder scans now include files named exactly `.evtx` in any letter case.
 Previously, a scan could skip such a file and report no damage.
