@@ -11,11 +11,14 @@ from values import log, ref
 
 binary = Path(sys.argv[1]).resolve()
 cpus = os.sched_getaffinity(0)
+if len(cpus) < 2:
+    print('Only one CPU available. Skipping comparison across CPU counts.', file=sys.stderr)
 
 
 def run(path, mode, affinity, out=subprocess.PIPE, err=subprocess.PIPE):
     os.sched_setaffinity(0, affinity)
     try:
+        assert os.sched_getaffinity(0) == affinity
         r = subprocess.run([binary, mode, '--account-json', path], stdout=out,
                            stderr=err, timeout=30)
         return r.returncode, r.stdout, r.stderr
@@ -53,7 +56,7 @@ with open('/dev/full', 'wb') as full:
     code, _, account = run(path, '--xml', cpus, out=full)
     assert code == 2 and b'output failure' in account
     assert json.loads(account.splitlines()[-1])['end'] == str(path.stat().st_size)
-print('ordered queue, oversized batch, torn frame, short chunk and failed sinks passed')
+print('ordered output, oversized batch, torn frame, short chunk and failed sinks passed')
 if len(sys.argv) > 2:
     paths = sorted(Path(sys.argv[2]).rglob('*.evtx'))
     assert paths
