@@ -110,11 +110,14 @@ def local(binary, path):
         assert end == int(span['start']) < int(span['end']), span
         end = int(span['end'])
         if span['kind'] in ('record', 'partial'):
-            ids.append((int(span['id']), span['kind'] == 'partial'))
+            ids.append((int(span['id']), span.get('source'), span['kind'] == 'partial'))
     assert end == path.stat().st_size
     assert child.returncode == int(any(r.get('damage') for r in rows))
-    for (key, partial), line in zip(ids, output.splitlines(), strict=True):
-        assert line.startswith(b'<!-- partial -->') == partial
+    for (key, source, partial), line in zip(ids, output.splitlines(), strict=True):
+        prefix = f'<!-- {source} -->'.encode() if source else b''
+        if partial:
+            prefix += b'<!-- partial -->'
+        assert line.startswith(prefix) and not line.startswith(b'<!--', len(prefix)), (path, key)
         fingerprint = digest(line)
         assert fingerprint, (path, key)
         yield key, fingerprint
@@ -127,6 +130,10 @@ def index(rows):
         seen[key] += 1
         records[key, seen[key]] = fingerprint
     return records
+
+
+def cache_file(cache, samples, path):
+    return cache / path.relative_to(samples).parent / (path.name + '.json')
 
 
 def main():
@@ -143,12 +150,13 @@ def main():
     totals = Counter()
     golden = windows(args.samples)
     for path in sorted(args.samples.rglob('*.evtx')):
-        cache = args.cache / (path.name + '.json')
+        cache = cache_file(args.cache, args.samples, path)
         if args.reference and not (args.resume and cache.exists()):
             refs = dict(rust=list(rust(args.reference, path)), python=list(python(path)))
             ref = golden.get(path.relative_to(args.samples).as_posix())
             if ref:
                 refs['windows'] = ref
+            cache.parent.mkdir(parents=True, exist_ok=True)
             cache.write_text(json.dumps(refs))
         if args.reader:
             ours = index(local(args.reader, path))
@@ -168,7 +176,7 @@ def main():
                             why = 'tree'
                         else:
                             continue
-                        print(path.name, *key, why, file=sys.stderr)
+                        print(path.relative_to(args.samples), *key, why, file=sys.stderr)
                 counts[label + '_only'] = len(other) - len(shared)
                 counts['extra_vs_' + label] = len(ours) - len(shared)
                 counts[label + '_shared'] = len(shared)
@@ -176,7 +184,7 @@ def main():
                     counts[label + '_' + name] = sum(ours[k][i] == other[k][i] for k in shared if other[k])
                 counts[label + '_invalid_xml'] = sum(v is None for v in other.values())
             totals.update(counts)
-            print(path.name, json.dumps(counts), flush=True)
+            print(path.relative_to(args.samples), json.dumps(counts), flush=True)
     if args.reader:
         print('TOTAL', json.dumps(totals))
 

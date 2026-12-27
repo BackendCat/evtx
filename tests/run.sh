@@ -18,6 +18,7 @@ check values.py
 check projection.py
 check stable.py
 check triage.py
+check comparison.py
 check hostile.py
 check screen.py
 check io_errors.py
